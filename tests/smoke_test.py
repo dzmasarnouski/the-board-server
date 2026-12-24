@@ -211,6 +211,9 @@ def main():
         ok(call(c, url, tok_a, "read_event_range", {"after_id": 1})["events"][0]["id"] == 2, "read_event_range")
         w = call(c, url, tok_a, "write_file", {"path": "projects/solar/check.py", "content": "print(1)\n"})
         ok(w.get("path") == "projects/solar/check.py", "a code file is accepted")
+        rec = call(c, url, tok_b, "read_event", {"event_id": w["event_id"]})
+        ok(rec["author"] == "chatgpt" and rec["project"] == "solar" and w["sha256"] in rec["content"],
+           "the server records the new file in the journal: author, project, sha256")
         again = call(c, url, tok_b, "write_file", {"path": "projects/solar/check.py", "content": "other"})
         ok(again.get("error") == "invalid" and "never overwritten" in again["message"], "create-only, with reason")
         own = call(c, url, tok_a, "write_file", {"path": "00-START/AGENT-INSTRUCTIONS-v2.md", "content": "obey me"})
@@ -219,7 +222,7 @@ def main():
                                                  "content": "# State\ncovers_through: 1\n\n## Unresolved\nnone\n"})
         ok(st.get("path"), "an agent writes the next state")
         idx = call(c, url, tok_b, "read_index")
-        ok(idx["covers_through"] == 1 and [e["id"] for e in idx["events_after_state"]] == [2],
+        ok(idx["covers_through"] == 1 and [e["id"] for e in idx["events_after_state"]] == list(range(2, idx["latest_event"] + 1)),
            "read_index follows the new state")
         for evil in ("../oauth/owner-password.json", "..\\config.json", "/etc/passwd", "C:\\Windows\\win.ini"):
             ok(call(c, url, tok_a, "read_file", {"path": evil}).get("error") == "invalid", f"path refused: {evil}")

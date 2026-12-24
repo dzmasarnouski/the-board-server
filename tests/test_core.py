@@ -155,6 +155,21 @@ class FilesTests(Temp):
         with self.assertRaises(ValueError):
             self.f.write("00-START/state/notes.md", "x")
 
+    def test_owner_folder_case_variants_refused(self):
+        # On Windows these land in the real 00-START folder; they must not skip the checks.
+        for evil in ("00-start/state/CURRENT-STATE-29991231-v99.md", "00-Start/AGENT-INSTRUCTIONS-v2.md",
+                     "00-START/State/CURRENT-STATE-29991231-v99.md", "00-START/STATE/x.md"):
+            with self.subTest(evil=evil):
+                with self.assertRaises(ValueError):
+                    self.f.write(evil, "covers_through: 0\n## Unresolved\nnone\n")
+                with self.assertRaises(ValueError):
+                    self.f.write(evil, "covers_through: 0\n## Unresolved\nnone\n", owner=True)
+        self.assertIsNone(self.f.newest_state())
+
+    def test_owner_state_also_checked(self):
+        with self.assertRaises(ValueError):
+            self.f.write("00-START/state/CURRENT-STATE-20261224-v01.md", "no header", owner=True)
+
     def test_state_rules(self):
         ok = "# State\ncovers_through: 3\n\n## Unresolved\nnone\n"
         with self.assertRaises(ValueError) as ctx:

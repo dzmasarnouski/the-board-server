@@ -13,6 +13,7 @@ Rules the server enforces:
 - agents cannot create files in 00-START/, except new state versions in 00-START/state/;
 - every refusal says why, so the agent can fix the call instead of guessing.
 """
+import hashlib
 import os
 import re
 import threading
@@ -112,8 +113,14 @@ class Files:
         if suffix not in TEXT_SUFFIXES and name not in EXTRA_NAMES:
             raise ValueError(f"the file type {suffix or name!r} is not accepted; text and code files only, "
                              f"e.g. {', '.join(sorted(TEXT_SUFFIXES)[:12])} ...")
-        if not owner and (rel == OWNER_FOLDER or rel.startswith(OWNER_FOLDER + "/")):
-            folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        # Windows file names ignore case: 00-start/... is the same folder as 00-START/...
+        if rel.split("/", 1)[0].casefold() == OWNER_FOLDER.casefold():
+            exact = folder == OWNER_FOLDER or folder == STATE_FOLDER or folder.startswith(OWNER_FOLDER + "/")
+            if not exact or (folder.casefold() == STATE_FOLDER.casefold() and folder != STATE_FOLDER):
+                raise ValueError("write the owner folder exactly as 00-START/ and the state folder as "
+                                 "00-START/state/ (same letters, same case)")
+        if not owner and rel.startswith(OWNER_FOLDER + "/"):
             if folder != STATE_FOLDER:
                 raise ValueError("00-START/ is written only by the owner; to propose a change, "
                                  "create a file in proposals/ and write an event that points to it")
@@ -130,7 +137,9 @@ class Files:
         data = text.encode("utf-8")
         if len(data) > MAX_FILE:
             raise ValueError(f"the file is {len(data)} bytes; the limit is 1 MiB")
-        if rel.startswith(STATE_FOLDER + "/"):
+        if rel.rsplit("/", 1)[0] == STATE_FOLDER:
+            if not STATE_RE.match(rel.rsplit("/", 1)[-1]):
+                raise ValueError("a state file must be named 00-START/state/CURRENT-STATE-YYYYMMDD-vNN.md")
             self._check_state(rel, text, latest_event_id)
         with self.lock:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -141,7 +150,7 @@ class Files:
                 raise ValueError(f"{rel!r} already exists and is never overwritten") from None
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
-        return {"path": rel, "bytes": len(data)}
+        return {"path": rel, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
     # ---------- current state ----------
     def _check_state(self, rel, text, latest_event_id):

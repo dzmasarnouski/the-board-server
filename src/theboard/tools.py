@@ -10,7 +10,7 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.types import ToolAnnotations
 
 from . import guard
-from .journal import EVENT_TYPES, EVIDENCE
+from .journal import EVENT_TYPES, EVIDENCE, PROJECT_RE
 
 log = logging.getLogger("theboard")
 
@@ -126,10 +126,20 @@ def register(mcp, board):
         "are never overwritten: a new version is a new file with -v2, -v3 ... in its name. At most 1 MiB. "
         "00-START/ belongs to the owner, except new current-state versions in "
         "00-START/state/CURRENT-STATE-YYYYMMDD-vNN.md (they need 'covers_through: <event number>' and a "
-        "'## Unresolved' section). After creating a file, write an event that names it." + NO_SECRETS))
+        "'## Unresolved' section). The server records the new file in the journal (author, size, sha256); add your own event if the file needs explaining." + NO_SECRETS))
     def write_file(path: str, content: str) -> dict:
         def run():
-            current_agent()
+            agent, client_id = current_agent()
             guard.check(board.config.get("secret_filter"), path, content)
-            return board.files.write(path, content, latest_event_id=board.journal.last_id())
+            done = board.files.write(path, content, latest_event_id=board.journal.last_id())
+            # Every file gets a server-stamped journal record: who created it, size and hash.
+            parts = done["path"].split("/")
+            project = parts[1].lower() if len(parts) > 2 and parts[0] == "projects" else "global"
+            if not PROJECT_RE.match(project):
+                project = "global"
+            event = board.journal.append(
+                author=agent, client_id=client_id, provenance="oauth", type="note", project=project,
+                source="server: write_file", evidence="VERIFIED",
+                content=f"File created: {done['path']} ({done['bytes']} bytes, sha256 {done['sha256']})")
+            return {**done, "event_id": event["id"]}
         return _run("write_file", run)

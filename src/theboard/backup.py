@@ -35,7 +35,7 @@ def _sha256(path):
 
 def _sqlite_copy(src, dst):
     dst.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(f"file:{src}?mode=ro", uri=True)) as source, \
+    with closing(sqlite3.connect(Path(src).resolve().as_uri() + "?mode=ro", uri=True)) as source, \
             closing(sqlite3.connect(dst)) as target:
         source.backup(target)
 
