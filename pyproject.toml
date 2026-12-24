@@ -1,0 +1,27 @@
+[project]
+name = "theboard-server"
+version = "0.1.0.dev0"
+description = "Shared, append-only memory for several AI agents over MCP, with server-stamped authorship"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+dependencies = [
+    "mcp==2.3.0",
+    "uvicorn>=0.30",
+]
+
+[project.scripts]
+theboard = "theboard.cli:main"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27",
+]
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/theboard"]

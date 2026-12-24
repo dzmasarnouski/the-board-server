@@ -1,0 +1,289 @@
+"""Unit tests without a network: journal, files, state, secret filter, settings, backup.
+
+    python -m unittest discover -s tests -v
+Every test works in its own temporary folder.
+"""
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from theboard import backup, guard
+from theboard.board import Board
+from theboard.config import Config
+from theboard.files import Files
+from theboard.journal import Journal
+
+
+class Temp(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="theboard-test-")
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+
+class JournalTests(Temp):
+    def setUp(self):
+        super().setUp()
+        self.j = Journal(self.tmp / "journal.sqlite3")
+
+    def add(self, **kw):
+        base = dict(author="claude", provenance="oauth", content="Solar inverter firmware checked")
+        base.update(kw)
+        return self.j.append(**base)
+
+    def test_numbers_uid_time_author_set_by_server(self):
+        a, b = self.add(), self.add(content="second")
+        self.assertEqual((a["id"], b["id"]), (1, 2))
+        self.assertRegex(a["uid"], r"^\d{4}-\d{2}-\d{2}T\d{4}Z-claude-[0-9a-f]{4}$")
+        self.assertTrue(a["created_at"].endswith("Z"))
+        self.assertEqual(a["author"], "claude")
+        self.assertEqual(a["source"], "claude")  # empty source falls back to the author
+
+    def test_append_only_enforced_by_sqlite(self):
+        self.add()
+        with sqlite3.connect(self.tmp / "journal.sqlite3") as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("UPDATE events SET content='changed' WHERE id=1")
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("DELETE FROM events WHERE id=1")
+        self.assertEqual(self.j.get(1)["content"], "Solar inverter firmware checked")
+
+    def test_validation_messages_name_the_field(self):
+        cases = [
+            (dict(content=""), "content"),
+            (dict(content="x" * 12001), "12000"),
+            (dict(type="gossip"), "type"),
+            (dict(project="Bad Name"), "project"),
+            (dict(evidence="maybe"), "evidence"),
+            (dict(refs=["nonsense"]), "refs"),
+            (dict(supersedes=99), "supersedes"),
+            (dict(author="Owner Name"), "author"),
+        ]
+        for kw, word in cases:
+            with self.subTest(kw=list(kw)):
+                with self.assertRaises(ValueError) as ctx:
+                    self.add(**kw)
+                self.assertIn(word, str(ctx.exception))
+
+    def test_correction_and_refs(self):
+        self.add()
+        c = self.add(type="correction", supersedes=1, refs=[1, "#1"], content="Correct firmware is 2.1")
+        self.assertEqual(c["supersedes"], 1)
+        self.assertEqual(c["refs"], [1, 1])
+
+    def test_range_and_recent(self):
+        for i in range(5):
+            self.add(content=f"event {i}")
+        r = self.j.range(after_id=1, through_id=4, limit=2)
+        self.assertEqual([e["id"] for e in r["events"]], [2, 3])
+        self.assertTrue(r["has_more"])
+        r = self.j.range(after_id=r["next_after_id"], through_id=4)
+        self.assertEqual([e["id"] for e in r["events"]], [4])
+        self.assertFalse(r["has_more"])
+        self.assertEqual([e["id"] for e in self.j.recent(2)], [4, 5])
+
+    def test_search_any_language_and_filters(self):
+        self.add(content="Пчёлы: итальянская семья потеряна", project="bees")
+        self.add(content="Inverter restarted", project="solar", author="chatgpt")
+        self.assertEqual(self.j.search("итальянск")[0]["project"], "bees")
+        self.assertEqual(self.j.search("inverter", author="chatgpt")[0]["author"], "chatgpt")
+        self.assertEqual(self.j.search("inverter", author="claude"), [])
+        self.assertIn("preview", self.j.search("Пчёлы")[0])
+
+    def test_lite_import_keeps_uid(self):
+        e = self.add(provenance="lite-import", uid="2026-12-24T0435Z-chatgpt-19bd",
+                     created_at="2026-12-24T04:35:12Z")
+        self.assertEqual(e["uid"], "2026-12-24T0435Z-chatgpt-19bd")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add(provenance="lite-import", uid="2026-12-24T0435Z-chatgpt-19bd")
+
+    def test_reindex(self):
+        self.add(content="unique-word-alpha")
+        self.assertEqual(self.j.reindex(), 1)
+        self.assertEqual(len(self.j.search("unique")), 1)
+
+
+class FilesTests(Temp):
+    def setUp(self):
+        super().setUp()
+        self.f = Files(self.tmp / "board")
+
+    def test_create_only(self):
+        self.f.write("projects/solar/plan-v1.md", "# Plan")
+        with self.assertRaises(ValueError) as ctx:
+            self.f.write("projects/solar/plan-v1.md", "other")
+        self.assertIn("never overwritten", str(ctx.exception))
+        self.assertEqual(self.f.read("projects/solar/plan-v1.md"), "# Plan")
+
+    def test_code_files_accepted_with_clear_refusals(self):
+        for name in ("tools/a.py", "tools/b.ps1", "tools/c.toml", "tools/.gitignore", "tools/x.json"):
+            self.f.write(name, "x = 1\n")
+        with self.assertRaises(ValueError) as ctx:
+            self.f.write("tools/run.exe", "MZ")
+        self.assertIn(".exe", str(ctx.exception))
+
+    def test_paths_cannot_escape(self):
+        for evil in ("../x.md", "..\\x.md", "/etc/passwd", "C:\\Windows\\win.ini", "a/../../x.md", "con.md"):
+            with self.subTest(evil=evil):
+                with self.assertRaises(ValueError):
+                    self.f.write(evil, "x")
+                with self.assertRaises(ValueError):
+                    self.f.read(evil)
+
+    def test_symlink_not_followed(self):
+        outside = self.tmp / "outside.md"
+        outside.write_text("secret")
+        link = self.tmp / "board" / "projects"
+        link.mkdir(parents=True)
+        try:
+            (link / "link.md").symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("no symlinks here")
+        with self.assertRaises(ValueError):
+            self.f.read("projects/link.md")
+        self.assertNotIn("projects/link.md", [e["path"] for e in self.f.list("projects")])
+
+    def test_owner_folder_protected_except_state(self):
+        with self.assertRaises(ValueError) as ctx:
+            self.f.write("00-START/AGENT-INSTRUCTIONS-v2.md", "new rules")
+        self.assertIn("owner", str(ctx.exception))
+        self.f.write("00-START/AGENT-INSTRUCTIONS-v2.md", "new rules", owner=True)
+        with self.assertRaises(ValueError):
+            self.f.write("00-START/state/notes.md", "x")
+
+    def test_state_rules(self):
+        ok = "# State\ncovers_through: 3\n\n## Unresolved\nnone\n"
+        with self.assertRaises(ValueError) as ctx:
+            self.f.write("00-START/state/CURRENT-STATE-20261224-v01.md", "no header\n## Unresolved\n")
+        self.assertIn("covers_through", str(ctx.exception))
+        with self.assertRaises(ValueError) as ctx:
+            self.f.write("00-START/state/CURRENT-STATE-20261224-v01.md", "covers_through: 1\n")
+        self.assertIn("Unresolved", str(ctx.exception))
+        with self.assertRaises(ValueError) as ctx:
+            self.f.write("00-START/state/CURRENT-STATE-20261224-v01.md", ok, latest_event_id=2)
+        self.assertIn("after the newest event", str(ctx.exception))
+        self.f.write("00-START/state/CURRENT-STATE-20261224-v02.md", ok, latest_event_id=3)
+        with self.assertRaises(ValueError) as ctx:
+            self.f.write("00-START/state/CURRENT-STATE-20261224-v01.md", ok, latest_event_id=3)
+        self.assertIn("newer state", str(ctx.exception))
+        self.assertEqual(self.f.state()[0], "CURRENT-STATE-20261224-v02.md")
+        self.assertEqual(self.f.state()[2], 3)
+
+
+class GuardTests(unittest.TestCase):
+    SECRETS = [
+        "key sk-ant-api03-" + "a" * 40,
+        "OPENAI sk-proj-" + "B" * 40,
+        "ghp_" + "c" * 36,
+        "AKIA" + "ABCDEFGHIJKLMNOP",
+        "-----BEGIN OPENSSH PRIVATE KEY-----\nabc",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+        "password = hunter22secret",
+        "api_key: 9f8e7d6c5b4a",
+        "card 4111 1111 1111 1111",
+        "4111-1111-1111-1111",
+    ]
+    FINE = [
+        "Invoice 2026-12-12 for $12,345.67, phone 215-555-0123, order 4111 1111",
+        "The password is in the password manager under 'Board'",
+        "password: <REDACTED>",
+        "SSN of the client is in the client folder",
+        "token refresh works; tokens are stored as digests",
+        "commit 46a0589f246fe713d801e3337dce9c725faf39c0",
+        "123-45-6789",  # SSN/ITIN patterns are not part of the filter (owner decision #2223)
+    ]
+
+    def test_off_by_default_lets_everything_through(self):
+        for text in self.SECRETS:
+            guard.check(False, text)
+
+    def test_on_rejects_secrets(self):
+        for text in self.SECRETS:
+            with self.subTest(text=text[:20]):
+                with self.assertRaises(guard.Rejected):
+                    guard.check(True, text)
+
+    def test_on_lets_ordinary_text_through(self):
+        for text in self.FINE:
+            with self.subTest(text=text[:20]):
+                guard.check(True, text)
+
+
+class ConfigTests(Temp):
+    def test_defaults_and_set(self):
+        c = Config(self.tmp)
+        self.assertIs(c.get("secret_filter"), False)
+        self.assertIs(c.set("secret_filter", "on"), True)
+        self.assertIs(Config(self.tmp).get("secret_filter"), True)
+        self.assertIs(c.set("secret_filter", "off"), False)
+        with self.assertRaises(ValueError):
+            c.set("secret_filter", "maybe")
+        with self.assertRaises(ValueError):
+            c.set("public_url", "http://example.com")
+        with self.assertRaises(ValueError):
+            c.set("nonsense", "1")
+
+
+class BoardAndBackupTests(Temp):
+    def make_board(self):
+        board = Board(self.tmp / "data")
+        board.config.set("public_url", "https://board.example.invalid")
+        board.seed()
+        return board
+
+    def test_seed_and_index(self):
+        board = self.make_board()
+        self.assertEqual(board.seed(), [])  # second run writes nothing
+        for i in range(3):
+            board.journal.append(author="grok", provenance="oauth", content=f"event {i}")
+        idx = board.index()
+        self.assertIn("START HERE", idx["start_here"])
+        self.assertIn("AGENT INSTRUCTIONS", idx["agent_instructions"])
+        self.assertEqual(idx["covers_through"], 0)
+        self.assertEqual([e["id"] for e in idx["events_after_state"]], [1, 2, 3])
+        board.files.write("00-START/state/CURRENT-STATE-29991231-v01.md",
+                          "covers_through: 2\n## Unresolved\nnone\n", latest_event_id=3)
+        idx = board.index()
+        self.assertEqual([e["id"] for e in idx["events_after_state"]], [3])
+
+    def test_backup_verify_restore(self):
+        board = self.make_board()
+        board.journal.append(author="claude", provenance="oauth", content="backup marker zebra")
+        board.files.write("projects/x/a.md", "hello")
+        (board.data / "oauth").mkdir(exist_ok=True)
+        (board.data / "oauth" / "owner-password.json").write_text("{}")
+        result = backup.make(board.data, self.tmp / "backups")
+        self.assertEqual(result["events"], 1)
+        report = backup.verify(result["backup"])
+        self.assertTrue(report["verified"])
+        restored = self.tmp / "restored"
+        backup.restore(result["backup"], restored)
+        again = Board(restored)
+        self.assertEqual(again.journal.get(1)["content"], "backup marker zebra")
+        self.assertEqual(again.files.read("projects/x/a.md"), "hello")
+        with self.assertRaises(ValueError):
+            backup.restore(result["backup"], restored)  # never over an existing board
+        # a damaged backup is caught
+        target = Path(result["backup"]) / "board" / "projects" / "x" / "a.md"
+        target.write_text("tampered")
+        with self.assertRaises(ValueError) as ctx:
+            backup.verify(result["backup"])
+        self.assertIn("hash mismatch", str(ctx.exception))
+
+    def test_backup_keep(self):
+        board = self.make_board()
+        import time
+        names = []
+        for _ in range(3):
+            names.append(Path(backup.make(board.data, self.tmp / "b", keep=2)["backup"]).name)
+            time.sleep(1.1)
+        left = sorted(p.name for p in (self.tmp / "b").iterdir())
+        self.assertEqual(left, names[1:])
+
+
+if __name__ == "__main__":
+    unittest.main()
