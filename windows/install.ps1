@@ -3,9 +3,8 @@ The Board Server: install on Windows 10/11 as a service. Run in PowerShell as Ad
 
     powershell -ExecutionPolicy Bypass -File windows\install.ps1 -PublicUrl https://board.example.com
 
-STATUS: first clean-machine test 2026-12-25 found that the service could not run nssm.exe from
-the winget folder ("START: Access is denied"); fixed here by running the service from a copy in
-<Root>\bin. Re-test pending (see docs\INSTALL-WINDOWS.md).
+STATUS: verified on a clean Windows 11 machine 2026-12-25 at fda703f: fresh install, update
+over an older version, start after a reboot. The clock check was added after that test.
 The script stops at the first error. It never deletes an existing board: if
 <Root>\data already holds a board, it is kept and only the app is updated.
 #>
@@ -39,6 +38,17 @@ $App = Join-Path $Root 'app'
 $Data = Join-Path $Root 'data'
 $Logs = Join-Path $Root 'logs'
 $Bin = Join-Path $Root 'bin'
+
+Step 'Clock'
+# Warning only: sign-in tokens and event times depend on the clock (a test PC was 8 h fast).
+try {
+    $resp = Invoke-WebRequest -UseBasicParsing -Method Head -Uri 'https://www.microsoft.com' -TimeoutSec 10
+    $netTime = [DateTime]::Parse(@($resp.Headers['Date'])[0], [Globalization.CultureInfo]::InvariantCulture).ToUniversalTime()
+    $offMin = ((Get-Date).ToUniversalTime() - $netTime).TotalMinutes
+    if ([Math]::Abs($offMin) -gt 5) {
+        Write-Warning ("This computer's clock is {0:N0} minutes off. Fix it (Settings > Time & language > Sync now), then run this script again." -f $offMin)
+    } else { Write-Host 'Clock OK.' }
+} catch { Write-Warning "Could not check the clock: $($_.Exception.Message)" }
 
 Step 'Tools: uv and NSSM (winget, machine scope)'
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {

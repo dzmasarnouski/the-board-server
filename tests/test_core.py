@@ -290,6 +290,12 @@ class BoardAndBackupTests(Temp):
         with self.assertRaises(ValueError) as ctx:
             backup.verify(result["backup"])
         self.assertIn("hash mismatch", str(ctx.exception))
+        # a malformed journal is a ValueError with a clear message, not a raw sqlite3 traceback
+        journal = Path(result["backup"]) / "journal.sqlite3"
+        journal.write_bytes(b"SQLite format 3\x00" + b"\xff" * 4096)
+        with self.assertRaises(ValueError) as ctx:
+            backup.verify(result["backup"])
+        self.assertIn("journal unreadable", str(ctx.exception))
 
     def test_backup_keep(self):
         board = self.make_board()

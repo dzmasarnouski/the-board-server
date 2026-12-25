@@ -9,8 +9,8 @@ For a network share, run it as an account that can write there, or use a local d
 
 A backup holds the journal and the password hash: a folder this script creates is limited to
 Administrators and SYSTEM; for an existing folder it warns when ordinary users can read it.
-STATUS: verified on a clean Windows 11 machine 2026-12-25 (backup + verify-backup OK); the
-folder permissions were added after that test.
+STATUS: verified on a clean Windows 11 machine 2026-12-25 at fda703f, folder permissions
+included (backup, verify-backup, restore). Not yet seen: the run by its own nightly schedule.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$To,

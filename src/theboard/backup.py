@@ -90,24 +90,29 @@ def verify(backup_dir):
                 problems.append(f"missing: {rel}")
             elif _sha256(path) != meta["sha256"]:
                 problems.append(f"hash mismatch: {rel}")
-        with closing(sqlite3.connect(target / "journal.sqlite3")) as db:
-            if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                problems.append("journal integrity_check failed")
-            count = db.execute("SELECT count(*) FROM events").fetchone()[0]
-            if count != manifest["events"]:
-                problems.append(f"event count {count} != manifest {manifest['events']}")
-            triggers = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
-            if not {"events_no_update", "events_no_delete"} <= triggers:
-                problems.append("append-only triggers missing")
-        board = Board(target)
-        board.journal.reindex()
-        last = board.journal.last_id()
-        if last:
-            event = board.journal.get(last)
-            words = [w for w in event["content"].split() if w.isalnum() and len(w) > 3][:2]
-            if words and not any(e["id"] == last for e in board.journal.search(" ".join(words), limit=50)):
-                problems.append("search index does not find the newest event after rebuild")
-        state_name, _, _ = board.files.state()
+        # A damaged journal is a verification failure, reported like the others (not a traceback).
+        try:
+            with closing(sqlite3.connect(target / "journal.sqlite3")) as db:
+                if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    problems.append("journal integrity_check failed")
+                count = db.execute("SELECT count(*) FROM events").fetchone()[0]
+                if count != manifest["events"]:
+                    problems.append(f"event count {count} != manifest {manifest['events']}")
+                triggers = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
+                if not {"events_no_update", "events_no_delete"} <= triggers:
+                    problems.append("append-only triggers missing")
+        except sqlite3.DatabaseError as e:
+            problems.append(f"journal unreadable: {e}")
+        if not problems:
+            board = Board(target)
+            board.journal.reindex()
+            last = board.journal.last_id()
+            if last:
+                event = board.journal.get(last)
+                words = [w for w in event["content"].split() if w.isalnum() and len(w) > 3][:2]
+                if words and not any(e["id"] == last for e in board.journal.search(" ".join(words), limit=50)):
+                    problems.append("search index does not find the newest event after rebuild")
+            state_name, _, _ = board.files.state()
     if problems:
         raise ValueError("backup NOT verified: " + "; ".join(problems))
     return {"backup": str(src), "verified": True, "events": manifest["events"],

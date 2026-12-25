@@ -1,10 +1,10 @@
 # Install on Windows 10/11
 
-> **Status: tested once on a clean Windows 11 machine (2026-12-25).** That test found that the
-> service could not start the winget copy of NSSM ("Access is denied"); the script now keeps its
-> own copy in `C:\TheBoard\bin`. With that fixed by hand, the service ran, survived a reboot and
-> passed all smoke checks; the backup task and a restore check worked. The fixed script has not
-> yet been re-run on a clean machine. Report what you find.
+> **Status: verified on a clean Windows 11 machine (2026-12-25)**, with no manual fix. The
+> fresh install, the update over an older version, the start by itself after a reboot, the unit
+> and smoke tests, the backup task and a backup/restore check all passed. Not yet seen: the
+> nightly backup run by its own schedule, and the clock check (added after that test). Report
+> what you find.
 
 What you get: a Windows service `TheBoard` that listens on 127.0.0.1 only, a Cloudflare tunnel
 that gives it a public HTTPS address, and a daily backup with a verified restore.
@@ -25,7 +25,9 @@ powershell -ExecutionPolicy Bypass -File windows\install.ps1 -PublicUrl https://
 ```
 
 The script:
-1. installs `uv` and NSSM (the service wrapper) with winget, for all users;
+1. warns if the computer's clock is more than 5 minutes off (sign-in and event times depend
+   on it; fix it in Settings → Time & language → Sync now), then installs `uv` and NSSM (the
+   service wrapper) with winget, for all users;
 2. creates `C:\TheBoard\` with `app`, `bin`, `data`, `logs`, `python` — outside `C:\Users`,
    because a service account cannot read user profiles — and copies `nssm.exe` into `bin`
    (the service cannot run the copy that winget puts in your user profile);
@@ -40,8 +42,7 @@ The script:
    that file is missing, Event Viewer → Windows Logs → System → source "Service Control Manager".
 
 Running the script again (to update) keeps the board: it stops the service, copies the new app,
-points the service at `C:\TheBoard\bin\nssm.exe` and starts it again. (This update path is new
-and not yet tested on Windows.)
+points the service at `C:\TheBoard\bin\nssm.exe` and starts it again.
 
 ## 3. Tunnel
 
