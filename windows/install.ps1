@@ -3,7 +3,9 @@ The Board Server: install on Windows 10/11 as a service. Run in PowerShell as Ad
 
     powershell -ExecutionPolicy Bypass -File windows\install.ps1 -PublicUrl https://board.example.com
 
-STATUS: not yet verified on a clean Windows machine (see docs\INSTALL-WINDOWS.md).
+STATUS: first clean-machine test 2026-12-25 found that the service could not run nssm.exe from
+the winget folder ("START: Access is denied"); fixed here by running the service from a copy in
+<Root>\bin. Re-test pending (see docs\INSTALL-WINDOWS.md).
 The script stops at the first error. It never deletes an existing board: if
 <Root>\data already holds a board, it is kept and only the app is updated.
 #>
@@ -16,6 +18,14 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
+# Every nssm call must succeed; stop at once with nssm's own message.
+function Nssm {
+    # Local 'Continue': in Windows PowerShell 5.1 a native command's stderr under 'Stop' throws
+    # before the exit code can be read.
+    $ErrorActionPreference = 'Continue'
+    $out = & $script:nssm @args 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "nssm $($args -join ' ') failed (exit $LASTEXITCODE): $($out.Trim())" }
+}
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -27,6 +37,7 @@ $Source = Split-Path -Parent $PSScriptRoot
 $App = Join-Path $Root 'app'
 $Data = Join-Path $Root 'data'
 $Logs = Join-Path $Root 'logs'
+$Bin = Join-Path $Root 'bin'
 
 Step 'Tools: uv and NSSM (winget, machine scope)'
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
@@ -37,14 +48,27 @@ if (-not (Get-Command nssm -ErrorAction SilentlyContinue)) {
 }
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 $uv = (Get-Command uv).Source
-$nssm = (Get-Command nssm).Source
+$wingetNssm = (Get-Command nssm).Source
+$nssm = $wingetNssm
 
 Step "Folders under $Root (outside C:\Users: the service account cannot read user profiles)"
-foreach ($d in @($Root, $App, $Data, $Logs, (Join-Path $Root 'python'))) { New-Item -ItemType Directory -Force $d | Out-Null }
+foreach ($d in @($Root, $App, $Bin, $Data, $Logs, (Join-Path $Root 'python'))) { New-Item -ItemType Directory -Force $d | Out-Null }
 
 Step 'Copy the app'
 $existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-if ($existing -and $existing.Status -eq 'Running') { & $nssm stop $ServiceName | Out-Null }
+if ($existing -and $existing.Status -ne 'Stopped') { Nssm stop $ServiceName }
+
+Step "NSSM copy in $Bin"
+# The winget package folder is readable only by Administrators and SYSTEM, so the service account
+# cannot start nssm.exe from there ("START: Access is denied", test 2026-12-25). A copy under
+# $Root gets the folder's ACL below, and a winget upgrade cannot break the service.
+$localNssm = Join-Path $Bin 'nssm.exe'
+# winget may expose nssm.exe as a symlink in its Links folder: copy the real file.
+$nssmItem = Get-Item $wingetNssm
+$nssmReal = if ($nssmItem.LinkType -and $nssmItem.Target) { @($nssmItem.Target)[0] } else { $nssmItem.FullName }
+Copy-Item -Force $nssmReal $localNssm
+if (-not (Test-Path $localNssm)) { throw "could not copy nssm.exe to $localNssm" }
+$nssm = $localNssm
 robocopy $Source $App /MIR /XD .git .venv data __pycache__ /XF *.pyc /NFL /NDL /NJH /NJS | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
 
@@ -68,17 +92,23 @@ if (-not (Test-Path (Join-Path $Data 'oauth\owner-password.json'))) {
 
 Step "Service $ServiceName (NT SERVICE\$ServiceName)"
 if (-not $existing) {
-    & $nssm install $ServiceName $theboard serve --data $Data | Out-Null
+    Nssm install $ServiceName $theboard serve --data $Data
+} else {
+    # An older install may point the service at the winget nssm.exe: move it to the copy.
+    sc.exe config $ServiceName binPath= "`"$localNssm`"" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "sc.exe config $ServiceName binPath failed ($LASTEXITCODE)" }
+    Nssm set $ServiceName Application $theboard
+    Nssm set $ServiceName AppParameters "serve --data `"$Data`""
 }
-& $nssm set $ServiceName AppDirectory $App | Out-Null
-& $nssm set $ServiceName AppStdout (Join-Path $Logs 'service.log') | Out-Null
-& $nssm set $ServiceName AppStderr (Join-Path $Logs 'service.log') | Out-Null
-& $nssm set $ServiceName AppRotateFiles 1 | Out-Null
-& $nssm set $ServiceName AppRotateBytes 5000000 | Out-Null
-& $nssm set $ServiceName AppExit Default Restart | Out-Null
-& $nssm set $ServiceName AppRestartDelay 20000 | Out-Null
-& $nssm set $ServiceName Start SERVICE_AUTO_START | Out-Null
-& $nssm set $ServiceName ObjectName "NT SERVICE\$ServiceName" | Out-Null
+Nssm set $ServiceName AppDirectory $App
+Nssm set $ServiceName AppStdout (Join-Path $Logs 'service.log')
+Nssm set $ServiceName AppStderr (Join-Path $Logs 'service.log')
+Nssm set $ServiceName AppRotateFiles 1
+Nssm set $ServiceName AppRotateBytes 5000000
+Nssm set $ServiceName AppExit Default Restart
+Nssm set $ServiceName AppRestartDelay 20000
+Nssm set $ServiceName Start SERVICE_AUTO_START
+Nssm set $ServiceName ObjectName "NT SERVICE\$ServiceName"
 
 Step 'Permissions: Administrators, SYSTEM and the service account only'
 icacls $Root /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "NT SERVICE\${ServiceName}:(OI)(CI)RX" | Out-Null
@@ -93,7 +123,8 @@ foreach ($d in @($Data, $Logs)) {
 }
 
 Step 'Start and check'
-& $nssm start $ServiceName | Out-Null
+$scmHint = 'see Event Viewer > Windows Logs > System, source Service Control Manager'
+try { Nssm start $ServiceName } catch { throw "$($_.Exception.Message). If $Logs\service.log is missing, $scmHint" }
 $okay = $false
 for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Seconds 1
@@ -102,7 +133,11 @@ for ($i = 0; $i -lt 30; $i++) {
         if ($r.StatusCode -eq 200) { $okay = $true; break }
     } catch { }
 }
-if (-not $okay) { throw "The service did not answer on 127.0.0.1:$Port. See $Logs\service.log" }
+if (-not $okay) {
+    $where = if (Test-Path (Join-Path $Logs 'service.log')) { "See $Logs\service.log" }
+             else { "service.log was not written: $scmHint" }
+    throw "The service did not answer on 127.0.0.1:$Port. $where"
+}
 Write-Host "`nThe Board Server is running on 127.0.0.1:$Port." -ForegroundColor Green
 Write-Host "Next: the Cloudflare tunnel to http://127.0.0.1:$Port, then connect the agents (docs\CONNECT-AGENTS.md)."
 Write-Host "Optional: secret filter -> $theboard config set secret_filter on --data $Data"

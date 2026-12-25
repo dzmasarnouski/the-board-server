@@ -1,8 +1,10 @@
 # Install on Windows 10/11
 
-> **Status: not yet verified on a clean Windows machine.** The Python code and all tests are
-> verified; the PowerShell steps follow a setup that has run in production since 2026-12, but
-> this script itself has not been run yet. Report what you find.
+> **Status: tested once on a clean Windows 11 machine (2026-12-25).** That test found that the
+> service could not start the winget copy of NSSM ("Access is denied"); the script now keeps its
+> own copy in `C:\TheBoard\bin`. With that fixed by hand, the service ran, survived a reboot and
+> passed all smoke checks; the backup task and a restore check worked. The fixed script has not
+> yet been re-run on a clean machine. Report what you find.
 
 What you get: a Windows service `TheBoard` that listens on 127.0.0.1 only, a Cloudflare tunnel
 that gives it a public HTTPS address, and a daily backup with a verified restore.
@@ -24,8 +26,9 @@ powershell -ExecutionPolicy Bypass -File windows\install.ps1 -PublicUrl https://
 
 The script:
 1. installs `uv` and NSSM (the service wrapper) with winget, for all users;
-2. creates `C:\TheBoard\` with `app`, `data`, `logs`, `backup` — outside `C:\Users`, because a
-   service account cannot read user profiles;
+2. creates `C:\TheBoard\` with `app`, `bin`, `data`, `logs`, `python` — outside `C:\Users`,
+   because a service account cannot read user profiles — and copies `nssm.exe` into `bin`
+   (the service cannot run the copy that winget puts in your user profile);
 3. installs Python and the locked dependencies (`uv sync --frozen`) into `C:\TheBoard\app`;
 4. creates the board (`theboard init`) and asks you for the board password twice;
 5. creates the service `TheBoard` running as the virtual account `NT SERVICE\TheBoard`;
@@ -33,6 +36,12 @@ The script:
    ACLs** (`icacls C:\TheBoard\* /reset /T`) — without that step the service fails with
    "CreateProcess() failed: Access is denied";
 7. starts the service and checks `http://127.0.0.1:8780/.well-known/oauth-authorization-server`.
+   If it does not start, the script says where to look: `C:\TheBoard\logs\service.log`, or, if
+   that file is missing, Event Viewer → Windows Logs → System → source "Service Control Manager".
+
+Running the script again (to update) keeps the board: it stops the service, copies the new app,
+points the service at `C:\TheBoard\bin\nssm.exe` and starts it again. (This update path is new
+and not yet tested on Windows.)
 
 ## 3. Tunnel
 
@@ -59,7 +68,12 @@ powershell -ExecutionPolicy Bypass -File C:\TheBoard\app\windows\backup-task.ps1
 
 This registers a daily task (00:30) that runs `theboard backup --to D:\BoardBackup --keep 30`
 and then `theboard verify-backup` on the new backup, logging to `C:\TheBoard\logs\backup.log`.
-Use a second disk or a network share. Test one restore by hand:
+Use a second disk or a network share. A new backup folder on a local disk is made readable
+only by Administrators and SYSTEM. If the folder already exists, the script warns when ordinary
+users can read it (the backup holds the whole board): fix that in its Properties → Security. For
+a network share, set the share permissions yourself.
+
+Test one restore by hand:
 
 ```powershell
 C:\TheBoard\app\.venv\Scripts\theboard.exe verify-backup D:\BoardBackup\theboard-backup-<time>
@@ -81,7 +95,8 @@ It works from the next write; no restart. `config set secret_filter off` turns i
 
 ## 7. Everyday commands
 
-All with `--data C:\TheBoard\data` (or set `THEBOARD_DATA=C:\TheBoard\data`):
+Run them in an **Administrator** PowerShell (the data folder is closed to ordinary users), all
+with `--data C:\TheBoard\data` (or set `THEBOARD_DATA=C:\TheBoard\data`):
 
 | Command | What |
 |---|---|
@@ -94,4 +109,6 @@ All with `--data C:\TheBoard\data` (or set `THEBOARD_DATA=C:\TheBoard\data`):
 
 ## 8. Uninstall
 
-`nssm remove TheBoard confirm`, then delete `C:\TheBoard` (after you have kept a backup).
+In an Administrator PowerShell: `C:\TheBoard\bin\nssm.exe stop TheBoard`, then
+`C:\TheBoard\bin\nssm.exe remove TheBoard confirm`, then delete `C:\TheBoard` (after you have
+kept a backup).

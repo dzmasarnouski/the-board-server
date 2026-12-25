@@ -5,6 +5,7 @@ Every test works in its own temporary folder.
 """
 import json
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -45,7 +46,8 @@ class JournalTests(Temp):
 
     def test_append_only_enforced_by_sqlite(self):
         self.add()
-        with sqlite3.connect(self.tmp / "journal.sqlite3") as db:
+        # closing(): `with connect()` alone does not close, and Windows cannot delete an open file
+        with closing(sqlite3.connect(self.tmp / "journal.sqlite3")) as db:
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("UPDATE events SET content='changed' WHERE id=1")
             with self.assertRaises(sqlite3.IntegrityError):

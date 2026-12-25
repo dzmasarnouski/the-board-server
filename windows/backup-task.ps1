@@ -7,7 +7,10 @@ Each night: `theboard backup --to <To> --keep <Keep>`, then `theboard verify-bac
 backup. Output goes to <Root>\logs\backup.log. The task runs as SYSTEM.
 For a network share, run it as an account that can write there, or use a local disk.
 
-STATUS: not yet verified on a clean Windows machine (see docs\INSTALL-WINDOWS.md).
+A backup holds the journal and the password hash: a folder this script creates is limited to
+Administrators and SYSTEM; for an existing folder it warns when ordinary users can read it.
+STATUS: verified on a clean Windows 11 machine 2026-12-25 (backup + verify-backup OK); the
+folder permissions were added after that test.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$To,
@@ -20,7 +23,25 @@ $theboard = Join-Path $Root 'app\.venv\Scripts\theboard.exe'
 $data = Join-Path $Root 'data'
 $log = Join-Path $Root 'logs\backup.log'
 if (-not (Test-Path $theboard)) { throw "theboard.exe not found at $theboard; run install.ps1 first" }
-New-Item -ItemType Directory -Force $To | Out-Null
+if (-not (Test-Path $To)) {
+    New-Item -ItemType Directory -Force $To | Out-Null
+    if ($To -like '\\*') {
+        Write-Warning "$To is a network share: set its permissions on the server so only you can read it."
+    } else {
+        icacls $To /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls on $To failed" }
+    }
+} else {
+    # Users, Authenticated Users, Everyone
+    $open = @('S-1-5-32-545', 'S-1-5-11', 'S-1-1-0')
+    $wide = (Get-Acl $To).Access | Where-Object {
+        $_.AccessControlType -eq 'Allow' -and
+        $(try { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { '' }) -in $open
+    }
+    if ($wide) {
+        Write-Warning "$To can be read by ordinary users ($(($wide.IdentityReference | Select-Object -Unique) -join ', ')). A backup holds the journal and the password hash; limit the folder to Administrators and SYSTEM."
+    }
+}
 
 # Outside app\, which install.ps1 mirrors and would remove.
 $runner = Join-Path $Root 'run-backup.ps1'
