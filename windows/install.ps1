@@ -4,7 +4,8 @@ The Board Server: install on Windows 10/11 as a service. Run in PowerShell as Ad
     powershell -ExecutionPolicy Bypass -File windows\install.ps1 -PublicUrl https://board.example.com
 
 STATUS: verified on a clean Windows 11 machine 2026-12-25 at fda703f: fresh install, update
-over an older version, start after a reboot. The clock check was added after that test.
+over an older version, start after a reboot. Added after that test: the clock check (run OK at
+76792a9) and the slow-start handling (a slow disk gave a false START_PENDING failure).
 The script stops at the first error. It never deletes an existing board: if
 <Root>\data already holds a board, it is kept and only the app is updated.
 #>
@@ -17,6 +18,15 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
+# Wait until the service reaches a state; $true if it did within $Seconds.
+function Wait-ServiceStatus($Name, $Status, $Seconds) {
+    for ($i = 0; $i -lt $Seconds; $i++) {
+        if ("$((Get-Service -Name $Name -ErrorAction SilentlyContinue).Status)" -eq $Status) { return $true }
+        Start-Sleep -Seconds 1
+    }
+    return $false
+}
+
 # Every nssm call must succeed; stop at once with nssm's own message. Not named "Nssm": PowerShell
 # names ignore case and a function hides a program, so Get-Command nssm would find the function.
 function Invoke-Nssm {
@@ -67,7 +77,13 @@ foreach ($d in @($Root, $App, $Bin, $Data, $Logs, (Join-Path $Root 'python'))) {
 
 Step 'Copy the app'
 $existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-if ($existing -and $existing.Status -ne 'Stopped') { Invoke-Nssm stop $ServiceName }
+if ($existing -and $existing.Status -ne 'Stopped') {
+    # On a slow disk nssm may answer STOP_PENDING: that is fine, wait for Stopped.
+    try { Invoke-Nssm stop $ServiceName } catch {
+        if ("$((Get-Service -Name $ServiceName).Status)" -notin @('StopPending', 'Stopped')) { throw }
+    }
+    if (-not (Wait-ServiceStatus $ServiceName 'Stopped' 60)) { throw "$ServiceName did not stop within 60 s" }
+}
 
 Step "NSSM copy in $Bin"
 # The winget package folder is readable only by Administrators and SYSTEM, so the service account
@@ -135,12 +151,18 @@ foreach ($d in @($Data, $Logs)) {
 
 Step 'Start and check'
 $scmHint = 'see Event Viewer > Windows Logs > System, source Service Control Manager'
-try { Invoke-Nssm start $ServiceName } catch { throw "$($_.Exception.Message). If $Logs\service.log is missing, $scmHint" }
+# On a slow disk nssm may answer "Unexpected status SERVICE_START_PENDING" (test 2026-12-25):
+# the service is still starting, so let the HTTP check below decide.
+try { Invoke-Nssm start $ServiceName } catch {
+    $state = "$((Get-Service -Name $ServiceName).Status)"
+    if ($state -notin @('StartPending', 'Running')) { throw "$($_.Exception.Message). If $Logs\service.log is missing, $scmHint" }
+    Write-Host "The service is still starting ($state); waiting for it to answer..."
+}
 $okay = $false
-for ($i = 0; $i -lt 30; $i++) {
+for ($i = 0; $i -lt 90; $i++) {
     Start-Sleep -Seconds 1
     try {
-        $r = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$Port/.well-known/oauth-authorization-server"
+        $r = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$Port/.well-known/oauth-authorization-server" -TimeoutSec 5
         if ($r.StatusCode -eq 200) { $okay = $true; break }
     } catch { }
 }
