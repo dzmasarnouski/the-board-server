@@ -211,7 +211,7 @@ class GuardTests(unittest.TestCase):
         "SSN of the client is in the client folder",
         "token refresh works; tokens are stored as digests",
         "commit 46a0589f246fe713d801e3337dce9c725faf39c0",
-        "123-45-6789",  # SSN/ITIN patterns are not part of the filter (owner decision #2223)
+        "123-45-6789",  # SSN/ITIN patterns are not part of the filter (owner decision, journal 2223)
     ]
 
     def test_off_by_default_lets_everything_through(self):

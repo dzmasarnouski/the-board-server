@@ -140,7 +140,7 @@ symbolic links are not followed.
    (2026-12-24: 23 unit tests and 72 smoke checks pass on Linux, Python 3.12 and 3.13;
    2026-12-25: the same on Windows 11, Python 3.12).
 3. **Windows install verified on a clean Windows 10/11 machine** by a named person, with the
-   result recorded. Met 2026-12-25 (#2300): the owner's test PC, Windows 11 installed fresh,
+   result recorded. Met 2026-12-25 (journal 2300): the owner's test PC, Windows 11 installed fresh,
    commit fda703f, report REPORT-v4.
 4. Connected and used from ChatGPT, Claude and Grok: sign-in once, write, read, authorship shown.
 5. One real backup restored and verified.
