@@ -18,8 +18,9 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
-# Every nssm call must succeed; stop at once with nssm's own message.
-function Nssm {
+# Every nssm call must succeed; stop at once with nssm's own message. Not named "Nssm": PowerShell
+# names ignore case and a function hides a program, so Get-Command nssm would find the function.
+function Invoke-Nssm {
     # Local 'Continue': in Windows PowerShell 5.1 a native command's stderr under 'Stop' throws
     # before the exit code can be read.
     $ErrorActionPreference = 'Continue'
@@ -43,12 +44,12 @@ Step 'Tools: uv and NSSM (winget, machine scope)'
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     winget install --id astral-sh.uv --scope machine --silent --accept-package-agreements --accept-source-agreements
 }
-if (-not (Get-Command nssm -ErrorAction SilentlyContinue)) {
+if (-not (Get-Command nssm -CommandType Application -ErrorAction SilentlyContinue)) {
     winget install --id NSSM.NSSM --scope machine --silent --accept-package-agreements --accept-source-agreements
 }
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 $uv = (Get-Command uv).Source
-$wingetNssm = (Get-Command nssm).Source
+$wingetNssm = @(Get-Command nssm -CommandType Application)[0].Source
 $nssm = $wingetNssm
 
 Step "Folders under $Root (outside C:\Users: the service account cannot read user profiles)"
@@ -56,7 +57,7 @@ foreach ($d in @($Root, $App, $Bin, $Data, $Logs, (Join-Path $Root 'python'))) {
 
 Step 'Copy the app'
 $existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-if ($existing -and $existing.Status -ne 'Stopped') { Nssm stop $ServiceName }
+if ($existing -and $existing.Status -ne 'Stopped') { Invoke-Nssm stop $ServiceName }
 
 Step "NSSM copy in $Bin"
 # The winget package folder is readable only by Administrators and SYSTEM, so the service account
@@ -92,23 +93,23 @@ if (-not (Test-Path (Join-Path $Data 'oauth\owner-password.json'))) {
 
 Step "Service $ServiceName (NT SERVICE\$ServiceName)"
 if (-not $existing) {
-    Nssm install $ServiceName $theboard serve --data $Data
+    Invoke-Nssm install $ServiceName $theboard serve --data $Data
 } else {
     # An older install may point the service at the winget nssm.exe: move it to the copy.
     sc.exe config $ServiceName binPath= "`"$localNssm`"" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "sc.exe config $ServiceName binPath failed ($LASTEXITCODE)" }
-    Nssm set $ServiceName Application $theboard
-    Nssm set $ServiceName AppParameters "serve --data `"$Data`""
+    Invoke-Nssm set $ServiceName Application $theboard
+    Invoke-Nssm set $ServiceName AppParameters "serve --data `"$Data`""
 }
-Nssm set $ServiceName AppDirectory $App
-Nssm set $ServiceName AppStdout (Join-Path $Logs 'service.log')
-Nssm set $ServiceName AppStderr (Join-Path $Logs 'service.log')
-Nssm set $ServiceName AppRotateFiles 1
-Nssm set $ServiceName AppRotateBytes 5000000
-Nssm set $ServiceName AppExit Default Restart
-Nssm set $ServiceName AppRestartDelay 20000
-Nssm set $ServiceName Start SERVICE_AUTO_START
-Nssm set $ServiceName ObjectName "NT SERVICE\$ServiceName"
+Invoke-Nssm set $ServiceName AppDirectory $App
+Invoke-Nssm set $ServiceName AppStdout (Join-Path $Logs 'service.log')
+Invoke-Nssm set $ServiceName AppStderr (Join-Path $Logs 'service.log')
+Invoke-Nssm set $ServiceName AppRotateFiles 1
+Invoke-Nssm set $ServiceName AppRotateBytes 5000000
+Invoke-Nssm set $ServiceName AppExit Default Restart
+Invoke-Nssm set $ServiceName AppRestartDelay 20000
+Invoke-Nssm set $ServiceName Start SERVICE_AUTO_START
+Invoke-Nssm set $ServiceName ObjectName "NT SERVICE\$ServiceName"
 
 Step 'Permissions: Administrators, SYSTEM and the service account only'
 icacls $Root /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "NT SERVICE\${ServiceName}:(OI)(CI)RX" | Out-Null
@@ -124,7 +125,7 @@ foreach ($d in @($Data, $Logs)) {
 
 Step 'Start and check'
 $scmHint = 'see Event Viewer > Windows Logs > System, source Service Control Manager'
-try { Nssm start $ServiceName } catch { throw "$($_.Exception.Message). If $Logs\service.log is missing, $scmHint" }
+try { Invoke-Nssm start $ServiceName } catch { throw "$($_.Exception.Message). If $Logs\service.log is missing, $scmHint" }
 $okay = $false
 for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Seconds 1
