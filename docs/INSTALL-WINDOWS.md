@@ -24,11 +24,16 @@ that gives it a public HTTPS address, and a daily backup with a verified restore
 1. Run `TheBoardSetup-<version>.exe`. It is not signed yet, so Windows shows
    "Windows protected your PC": click **More info**, then **Run anyway**. Allow the
    administrator prompt.
-2. Accept the license, then enter the public address of your board (the tunnel name from
-   section 3, e.g. `https://board.example.com`) and, if you like, a folder for the nightly
-   backup, best on another disk.
+2. Accept the license, then choose how the AI apps reach the board:
+   - **Free address with Tailscale** (no domain needed): the setup installs Tailscale, shows a
+     sign-in link (Google, Microsoft, GitHub or Apple account) and opens
+     `https://<computer>.<tailnet>.ts.net` with Tailscale Funnel; on first use Tailscale asks in
+     the browser to allow Funnel. Section 3 is then not needed.
+   - **My own address**: the tunnel name from section 3, e.g. `https://board.example.com`.
+   Optionally give a folder for the nightly backup, best on another disk.
 3. A PowerShell window opens and runs the steps of section 2b. Choose the board password there
    when it asks (at least 12 characters, typed twice). Press Enter when it says it is finished.
+   It prints the address for the AI apps: `<address>/mcp`.
 
 The setup brings its own `nssm.exe` and downloads `uv` at a pinned version with a SHA256 check,
 so winget is not needed. To update, run a newer setup: the board is kept. To remove the server:
@@ -65,6 +70,9 @@ Running the script again (to update) keeps the board: it stops the service, copi
 points the service at `C:\TheBoard\bin\nssm.exe` and starts it again.
 
 ## 3. Tunnel
+
+> With Tailscale (setup option, or `windows\tailscale.ps1 -Step Address` before install.ps1 and
+> `-Step Funnel` after it) skip this section. Status: not yet tested on Windows.
 
 In the Cloudflare dashboard: Zero Trust → Networks → Tunnels → Create a tunnel (cloudflared).
 Install the connector with the command it shows (it installs a Windows service). Add a public

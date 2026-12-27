@@ -22,6 +22,12 @@ if (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) {
     }
     for ($i = 0; $i -lt 30 -and (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
 }
+# Close the Tailscale Funnel to this server, if the setup opened one (Tailscale itself stays).
+$ts = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
+if (Test-Path $ts) {
+    $f = & $ts funnel status 2>&1 | Out-String
+    if ($f -match '127\.0\.0\.1:8780') { & $ts funnel --https=443 off 2>&1 | Out-Null }
+}
 if (Get-ScheduledTask -TaskName 'TheBoard Backup' -ErrorAction SilentlyContinue) {
     Unregister-ScheduledTask -TaskName 'TheBoard Backup' -Confirm:$false
 }

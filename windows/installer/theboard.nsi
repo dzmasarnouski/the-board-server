@@ -40,6 +40,10 @@ VIAddVersionKey "LegalCopyright" "Apache License 2.0"
 Var UrlField
 Var BackupField
 Var PublicUrl
+Var TsRadio
+Var OwnRadio
+Var AddrArgs
+Var BkArgs
 Var BackupTo
 
 !define MUI_ABORTWARNING
@@ -64,15 +68,20 @@ Function SettingsPage
   !insertmacro MUI_HEADER_TEXT "Settings" "Public address and nightly backup"
   nsDialogs::Create 1018
   Pop $0
-  ${NSD_CreateLabel} 0 0 100% 24u "Public HTTPS address of this board (your Cloudflare tunnel name), for example https://board.example.com"
+  ${NSD_CreateLabel} 0 0 100% 10u "How the AI apps reach this board over the internet:"
   Pop $0
-  ${NSD_CreateText} 0 26u 100% 12u "https://"
+  ${NSD_CreateRadioButton} 0 12u 100% 12u "Free address with Tailscale (no domain needed; you sign in to Tailscale)"
+  Pop $TsRadio
+  ${NSD_CreateRadioButton} 0 26u 100% 12u "My own address (Cloudflare tunnel), for example https://board.example.com:"
+  Pop $OwnRadio
+  ${NSD_CreateText} 12u 40u 95% 12u "https://"
   Pop $UrlField
-  ${NSD_CreateLabel} 0 50u 100% 24u "Folder for the nightly backup, best on another disk (for example D:\BoardBackup). Leave empty to set it up later."
+  ${NSD_Check} $TsRadio
+  ${NSD_CreateLabel} 0 60u 100% 20u "Folder for the nightly backup, best on another disk (for example D:\BoardBackup). Leave empty to set it up later."
   Pop $0
-  ${NSD_CreateText} 0 76u 100% 12u ""
+  ${NSD_CreateText} 0 82u 100% 12u ""
   Pop $BackupField
-  ${NSD_CreateLabel} 0 98u 100% 30u "Next, a PowerShell window opens. It asks you to choose the board password there (at least 12 characters). Keep that window open until it says it is finished."
+  ${NSD_CreateLabel} 0 102u 100% 30u "Next, a PowerShell window opens. Choose the board password there (at least 12 characters). With Tailscale it also shows a sign-in link. Keep the window open until it says it is finished."
   Pop $0
   nsDialogs::Show
 FunctionEnd
@@ -80,12 +89,27 @@ FunctionEnd
 Function SettingsLeave
   ${NSD_GetText} $UrlField $PublicUrl
   ${NSD_GetText} $BackupField $BackupTo
-  StrCpy $0 $PublicUrl 8
-  StrLen $1 $PublicUrl
-  ${If} $0 != "https://"
-  ${OrIf} $1 < 12
-    MessageBox MB_ICONEXCLAMATION "The address must start with https:// and name your board, for example https://board.example.com"
-    Abort
+  StrCpy $0 $BackupTo 1 -1
+  ${If} $0 == "\"
+    StrCpy $BackupTo $BackupTo -1   ; a trailing \ before a closing quote would escape it
+  ${EndIf}
+  ; An empty "" argument can vanish on the command line, so pass -BackupTo only with a folder.
+  StrCpy $BkArgs ""
+  ${If} $BackupTo != ""
+    StrCpy $BkArgs '-BackupTo "$BackupTo"'
+  ${EndIf}
+  ${NSD_GetState} $TsRadio $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $AddrArgs "-Tailscale"
+  ${Else}
+    StrCpy $0 $PublicUrl 8
+    StrLen $1 $PublicUrl
+    ${If} $0 != "https://"
+    ${OrIf} $1 < 12
+      MessageBox MB_ICONEXCLAMATION "The address must start with https:// and name your board, for example https://board.example.com"
+      Abort
+    ${EndIf}
+    StrCpy $AddrArgs '-PublicUrl "$PublicUrl"'
   ${EndIf}
 FunctionEnd
 
@@ -98,7 +122,7 @@ Section "Install"
   SetOutPath "$PLUGINSDIR\setup"
   DetailPrint "Running install.ps1 in a PowerShell window..."
   ${DisableX64FSRedirection}
-  ExecWait '"${PS}" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\setup\src\windows\installer\run-setup.ps1" -Source "$PLUGINSDIR\setup\src" -ToolsDir "$PLUGINSDIR\setup\tools" -PublicUrl "$PublicUrl" -BackupTo "$BackupTo"' $0
+  ExecWait '"${PS}" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\setup\src\windows\installer\run-setup.ps1" -Source "$PLUGINSDIR\setup\src" -ToolsDir "$PLUGINSDIR\setup\tools" $AddrArgs $BkArgs' $0
   ${EnableX64FSRedirection}
   ${If} $0 != 0
     SetOutPath "$TEMP"
