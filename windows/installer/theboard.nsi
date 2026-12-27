@@ -1,0 +1,144 @@
+; The Board Server — Windows setup (NSIS 3). Built by windows/installer/build.sh from one commit.
+; The setup copies the source and nssm.exe to a temporary folder, asks for the public address and
+; an optional backup folder, then runs run-setup.ps1 -> install.ps1 in a visible PowerShell window.
+; Unsigned: Windows SmartScreen asks once ("More info" -> "Run anyway").
+Unicode true
+!include "MUI2.nsh"
+!include "nsDialogs.nsh"
+!include "LogicLib.nsh"
+!include "x64.nsh"
+
+!ifndef VERSION
+  !define VERSION "0.1.0"
+!endif
+!ifndef COMMIT
+  !error "build with -DCOMMIT=<short commit>"
+!endif
+!ifndef PAYLOAD
+  !error "build with -DPAYLOAD=<folder with src\ and tools\>"
+!endif
+!ifndef OUTFILE
+  !define OUTFILE "TheBoardSetup-${VERSION}-${COMMIT}.exe"
+!endif
+!define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\TheBoardServer"
+!define PS "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+
+Name "The Board Server ${VERSION}"
+OutFile "${OUTFILE}"
+InstallDir "C:\TheBoard"
+RequestExecutionLevel admin
+ShowInstDetails show
+ShowUninstDetails show
+SetCompressor /SOLID lzma
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "The Board Server"
+VIAddVersionKey "ProductVersion" "${VERSION} (${COMMIT})"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "FileDescription" "The Board Server setup"
+VIAddVersionKey "LegalCopyright" "Apache License 2.0"
+
+Var UrlField
+Var BackupField
+Var PublicUrl
+Var BackupTo
+
+!define MUI_ABORTWARNING
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_LICENSE "${PAYLOAD}/src/LICENSE"
+Page custom SettingsPage SettingsLeave
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+Function .onInit
+  ${IfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "The Board Server needs 64-bit Windows 10 or 11."
+    Abort
+  ${EndIf}
+  SetRegView 64
+FunctionEnd
+
+Function SettingsPage
+  !insertmacro MUI_HEADER_TEXT "Settings" "Public address and nightly backup"
+  nsDialogs::Create 1018
+  Pop $0
+  ${NSD_CreateLabel} 0 0 100% 24u "Public HTTPS address of this board (your Cloudflare tunnel name), for example https://board.example.com"
+  Pop $0
+  ${NSD_CreateText} 0 26u 100% 12u "https://"
+  Pop $UrlField
+  ${NSD_CreateLabel} 0 50u 100% 24u "Folder for the nightly backup, best on another disk (for example D:\BoardBackup). Leave empty to set it up later."
+  Pop $0
+  ${NSD_CreateText} 0 76u 100% 12u ""
+  Pop $BackupField
+  ${NSD_CreateLabel} 0 98u 100% 30u "Next, a PowerShell window opens. It asks you to choose the board password there (at least 12 characters). Keep that window open until it says it is finished."
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+Function SettingsLeave
+  ${NSD_GetText} $UrlField $PublicUrl
+  ${NSD_GetText} $BackupField $BackupTo
+  StrCpy $0 $PublicUrl 8
+  StrLen $1 $PublicUrl
+  ${If} $0 != "https://"
+  ${OrIf} $1 < 12
+    MessageBox MB_ICONEXCLAMATION "The address must start with https:// and name your board, for example https://board.example.com"
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Section "Install"
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR\setup\src"
+  File /r "${PAYLOAD}/src/*.*"
+  SetOutPath "$PLUGINSDIR\setup\tools"
+  File "${PAYLOAD}/tools/nssm.exe"
+  SetOutPath "$PLUGINSDIR\setup"
+  DetailPrint "Running install.ps1 in a PowerShell window..."
+  ${DisableX64FSRedirection}
+  ExecWait '"${PS}" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\setup\src\windows\installer\run-setup.ps1" -Source "$PLUGINSDIR\setup\src" -ToolsDir "$PLUGINSDIR\setup\tools" -PublicUrl "$PublicUrl" -BackupTo "$BackupTo"' $0
+  ${EnableX64FSRedirection}
+  ${If} $0 != 0
+    SetOutPath "$TEMP"
+    DetailPrint "install.ps1 failed (exit $0)."
+    MessageBox MB_ICONSTOP "Setup did not finish. The PowerShell window showed the reason. Your board data, if any, was not deleted."
+    Abort "Setup did not finish."
+  ${EndIf}
+  SetOutPath "$INSTDIR"
+  File "/oname=uninstall-helper.ps1" "${PAYLOAD}/src/windows/installer/uninstall.ps1"
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  SetRegView 64
+  WriteRegStr HKLM "${UNKEY}" "DisplayName" "The Board Server"
+  WriteRegStr HKLM "${UNKEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKLM "${UNKEY}" "Publisher" "The Board"
+  WriteRegStr HKLM "${UNKEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKLM "${UNKEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKLM "${UNKEY}" "URLInfoAbout" "https://github.com/dzmasarnouski/the-board-server"
+  WriteRegDWORD HKLM "${UNKEY}" "NoModify" 1
+  WriteRegDWORD HKLM "${UNKEY}" "NoRepair" 1
+  SetOutPath "$TEMP"
+SectionEnd
+
+Function un.onInit
+  SetRegView 64
+FunctionEnd
+
+Section "Uninstall"
+  StrCpy $1 ""
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete the board itself (journal, files and password in $INSTDIR\data)?$\r$\n$\r$\nChoose No to keep it: a later setup will use it again. Backup folders are never deleted." IDNO keep
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "This permanently deletes the journal and all board files. Delete?" IDNO keep
+    StrCpy $1 "-DeleteData"
+  keep:
+  InitPluginsDir
+  CopyFiles /SILENT "$INSTDIR\uninstall-helper.ps1" "$PLUGINSDIR\uninstall.ps1"
+  ${DisableX64FSRedirection}
+  ExecWait '"${PS}" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\uninstall.ps1" -Root "$INSTDIR" $1' $0
+  ${EnableX64FSRedirection}
+  DetailPrint "uninstall.ps1 exit $0"
+  Delete "$INSTDIR\uninstall-helper.ps1"
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir "$INSTDIR"
+  DeleteRegKey HKLM "${UNKEY}"
+SectionEnd

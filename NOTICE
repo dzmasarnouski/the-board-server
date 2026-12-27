@@ -2,3 +2,8 @@ The Board Server
 Copyright 2026 Dzmitry Masarnouski
 
 Created with Claude (Anthropic) as co-author.
+
+The Windows setup (TheBoardSetup.exe) includes NSSM, the Non-Sucking Service Manager
+(https://nssm.cc), which is in the public domain, and downloads uv by Astral
+(https://github.com/astral-sh/uv), licensed under MIT or Apache-2.0. The setup itself is
+built with NSIS (https://nsis.sourceforge.io), zlib/libpng license.

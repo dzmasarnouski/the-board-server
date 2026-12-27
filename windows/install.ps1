@@ -3,6 +3,9 @@ The Board Server: install on Windows 10/11 as a service. Run in PowerShell as Ad
 
     powershell -ExecutionPolicy Bypass -File windows\install.ps1 -PublicUrl https://board.example.com
 
+TheBoardSetup.exe runs this same script with -ToolsDir: nssm.exe comes from the installer and uv is
+downloaded at a pinned version with a SHA256 check, so winget is not needed.
+
 STATUS: verified on a clean Windows 11 machine 2026-12-25 at fda703f: fresh install, update
 over an older version, start after a reboot. Added after that test: the clock check (run OK at
 76792a9) and the slow-start handling (a slow disk gave a false START_PENDING failure).
@@ -13,8 +16,13 @@ param(
     [Parameter(Mandatory = $true)][string]$PublicUrl,
     [string]$Root = 'C:\TheBoard',
     [int]$Port = 8780,
-    [string]$ServiceName = 'TheBoard'
+    [string]$ServiceName = 'TheBoard',
+    # Folder with nssm.exe (win64). When given, winget is not used and uv is the pinned download.
+    [string]$ToolsDir = ''
 )
+# uv pinned for -ToolsDir installs: official release zip and its published SHA256.
+$UvVersion = '0.14.0'
+$UvSha256 = '4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f'
 $ErrorActionPreference = 'Stop'
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
@@ -60,20 +68,50 @@ try {
     } else { Write-Host 'Clock OK.' }
 } catch { Write-Warning "Could not check the clock: $($_.Exception.Message)" }
 
-Step 'Tools: uv and NSSM (winget, machine scope)'
-if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-    winget install --id astral-sh.uv --scope machine --silent --accept-package-agreements --accept-source-agreements
+if ($ToolsDir) {
+    Step "Tools: NSSM from $ToolsDir, uv $UvVersion (pinned download)"
+    $wingetNssm = Join-Path $ToolsDir 'nssm.exe'
+    if (-not (Test-Path $wingetNssm)) { throw "nssm.exe not found in $ToolsDir" }
+    $uv = $null
+} else {
+    Step 'Tools: uv and NSSM (winget, machine scope)'
+    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+        winget install --id astral-sh.uv --scope machine --silent --accept-package-agreements --accept-source-agreements
+    }
+    if (-not (Get-Command nssm -CommandType Application -ErrorAction SilentlyContinue)) {
+        winget install --id NSSM.NSSM --scope machine --silent --accept-package-agreements --accept-source-agreements
+    }
+    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+    $uv = (Get-Command uv).Source
+    $wingetNssm = @(Get-Command nssm -CommandType Application)[0].Source
 }
-if (-not (Get-Command nssm -CommandType Application -ErrorAction SilentlyContinue)) {
-    winget install --id NSSM.NSSM --scope machine --silent --accept-package-agreements --accept-source-agreements
-}
-$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
-$uv = (Get-Command uv).Source
-$wingetNssm = @(Get-Command nssm -CommandType Application)[0].Source
 $nssm = $wingetNssm
 
 Step "Folders under $Root (outside C:\Users: the service account cannot read user profiles)"
 foreach ($d in @($Root, $App, $Bin, $Data, $Logs, (Join-Path $Root 'python'))) { New-Item -ItemType Directory -Force $d | Out-Null }
+
+if (-not $uv) {
+    Step "uv $UvVersion into $Bin"
+    $uv = Join-Path $Bin 'uv.exe'
+    $have = if (Test-Path $uv) { "$(& $uv --version 2>$null)" } else { '' }
+    if ($have -notmatch "^uv $([regex]::Escape($UvVersion))(\s|$)") {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $ProgressPreference = 'SilentlyContinue'  # the progress bar makes downloads in PowerShell 5.1 very slow
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) ("theboard-uv-" + [guid]::NewGuid())
+        New-Item -ItemType Directory -Force $tmp | Out-Null
+        try {
+            $zip = Join-Path $tmp 'uv.zip'
+            Invoke-WebRequest -UseBasicParsing -OutFile $zip -Uri "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-x86_64-pc-windows-msvc.zip"
+            $got = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+            if ($got -ne $UvSha256) { throw "uv download has the wrong SHA256 ($got); not using it" }
+            Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp 'x') -Force
+            $exe = Get-ChildItem -Recurse -Filter uv.exe (Join-Path $tmp 'x') | Select-Object -First 1
+            if (-not $exe) { throw 'uv.exe not found in the download' }
+            Copy-Item -Force $exe.FullName $uv
+        } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+    }
+    Write-Host "$(& $uv --version)"
+}
 
 Step 'Copy the app'
 $existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue

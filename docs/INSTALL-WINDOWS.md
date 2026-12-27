@@ -13,9 +13,29 @@ that gives it a public HTTPS address, and a daily backup with a verified restore
 
 - An administrator account on the computer.
 - A domain in Cloudflare (free plan is enough) for the tunnel, e.g. `board.example.com`.
-- This repository, downloaded and unpacked, e.g. to `C:\Install\the-board-server`.
+- This repository, downloaded and unpacked, e.g. to `C:\Install\the-board-server` — or just
+  `TheBoardSetup-<version>.exe` (below).
+- An internet connection during setup: it downloads Python and the locked dependencies.
 
-## 2. Install the server
+## 2a. Install with TheBoardSetup.exe (easiest)
+
+> **Status: not yet tested on Windows.** It runs the same `install.ps1` as section 2b.
+
+1. Run `TheBoardSetup-<version>.exe`. It is not signed yet, so Windows shows
+   "Windows protected your PC": click **More info**, then **Run anyway**. Allow the
+   administrator prompt.
+2. Accept the license, then enter the public address of your board (the tunnel name from
+   section 3, e.g. `https://board.example.com`) and, if you like, a folder for the nightly
+   backup, best on another disk.
+3. A PowerShell window opens and runs the steps of section 2b. Choose the board password there
+   when it asks (at least 12 characters, typed twice). Press Enter when it says it is finished.
+
+The setup brings its own `nssm.exe` and downloads `uv` at a pinned version with a SHA256 check,
+so winget is not needed. To update, run a newer setup: the board is kept. To remove the server:
+Settings → Apps → **The Board Server** → Uninstall. It asks whether to delete the board itself
+(journal, files, password); the default keeps it. Backup folders are never deleted.
+
+## 2b. Install with PowerShell
 
 Open **PowerShell as Administrator** and run:
 
@@ -110,6 +130,7 @@ with `--data C:\TheBoard\data` (or set `THEBOARD_DATA=C:\TheBoard\data`):
 
 ## 8. Uninstall
 
-In an Administrator PowerShell: `C:\TheBoard\bin\nssm.exe stop TheBoard`, then
+If you used TheBoardSetup.exe: Settings → Apps → The Board Server → Uninstall (section 2a).
+Otherwise, in an Administrator PowerShell: `C:\TheBoard\bin\nssm.exe stop TheBoard`, then
 `C:\TheBoard\bin\nssm.exe remove TheBoard confirm`, then delete `C:\TheBoard` (after you have
 kept a backup).
