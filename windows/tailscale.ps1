@@ -11,9 +11,11 @@ or after install.ps1 to open the address to the internet:
 Address: installs Tailscale if missing (pinned MSI, SHA256 checked), signs this computer in
 (a browser link: sign in with Google, Microsoft, GitHub or Apple), keeps it connected with no
 user logged on (--unattended) and prints the address https://<computer>.<tailnet>.ts.net.
-Funnel: `tailscale funnel --bg 127.0.0.1:<Port>`; on first use Tailscale asks in the browser to
-allow Funnel for the tailnet. It survives reboots. Then the address is checked from here.
-STATUS: written 2026-12-27, not yet run on Windows.
+Funnel: `tailscale funnel --bg 127.0.0.1:<Port>`. The tailnet must allow it once (HTTPS
+Certificates and Funnel in the policy): the script prints the steps. It survives reboots. Then the
+address is checked from here.
+STATUS: run on Windows 11 on 2026-12-29 at 9325922: clean install, Funnel, restart without a
+sign-in. The printed steps for allowing Funnel were added after that run.
 #>
 param(
     [Parameter(Mandatory = $true)][ValidateSet('Address', 'Funnel')][string]$Step,
@@ -34,6 +36,19 @@ function Get-TsUrl {
     $name = if ($s -and $s.Self) { "$($s.Self.DNSName)".TrimEnd('.') } else { '' }
     if (-not $name) { throw 'Tailscale gave no DNS name for this computer: turn on MagicDNS (admin console > DNS), then run this again.' }
     return "https://$name"
+}
+
+# Page and button names from tailscale.com/kb/1153 and /kb/1223, checked 2026-12-29.
+function Show-FunnelSteps {
+    Write-Host @'
+Tailscale must allow this once, a few clicks in your browser. Skip what is already done.
+  1. DNS page: https://console.tailscale.com/admin/dns
+     Under "HTTPS Certificates" select "Enable HTTPS" and confirm.
+     (This makes the computer's name public: it is part of the address.)
+  2. Access controls page: https://console.tailscale.com/admin/acls
+     Open the "Funnel" section and select "Add Funnel to policy". Change nothing else there.
+  3. Come back to this window.
+'@ -ForegroundColor Yellow
 }
 
 if ($Step -eq 'Address') {
@@ -70,12 +85,15 @@ if ($Step -eq 'Address') {
 # Funnel
 if (-not (Test-Path $ts)) { throw 'Tailscale is not installed: run this script with -Step Address first.' }
 $url = Get-TsUrl
-Write-Host "`nOpening $url to the internet (Tailscale Funnel). If a browser link appears, open it and allow Funnel." -ForegroundColor Yellow
+Write-Host "`nOpening $url to the internet (Tailscale Funnel)."
+Show-FunnelSteps
 for ($try = 1; $true; $try++) {
     & $ts funnel --bg "127.0.0.1:$Port" | Out-Host
     if ($LASTEXITCODE -eq 0) { break }
     if ($try -ge 3) { throw "tailscale funnel failed ($LASTEXITCODE)" }
-    Read-Host 'If Tailscale showed a link, open it and allow Funnel, then press Enter to try again' | Out-Null
+    Write-Host "`nFunnel is not open yet." -ForegroundColor Yellow
+    Show-FunnelSteps
+    Read-Host 'When both pages are done, press Enter to try again' | Out-Null
 }
 # The first certificate and DNS can take a few minutes: a warning, not a failure.
 $ok = $false

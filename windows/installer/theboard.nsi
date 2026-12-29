@@ -45,6 +45,7 @@ Var OwnRadio
 Var AddrArgs
 Var BkArgs
 Var BackupTo
+Var SetupExit
 
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_WELCOME
@@ -77,11 +78,11 @@ Function SettingsPage
   ${NSD_CreateText} 12u 40u 95% 12u "https://"
   Pop $UrlField
   ${NSD_Check} $TsRadio
-  ${NSD_CreateLabel} 0 60u 100% 20u "Folder for the nightly backup, best on another disk (for example D:\BoardBackup). Leave empty to set it up later."
+  ${NSD_CreateLabel} 0 60u 100% 28u "Folder for the nightly backup, best on another disk (for example D:\BoardBackup). If you leave it empty, there will be NO nightly backups. (On an update, a backup task you already have stays.)"
   Pop $0
-  ${NSD_CreateText} 0 82u 100% 12u ""
+  ${NSD_CreateText} 0 90u 100% 12u ""
   Pop $BackupField
-  ${NSD_CreateLabel} 0 102u 100% 30u "Next, a PowerShell window opens. Choose the board password there (at least 12 characters). With Tailscale it also shows a sign-in link. Keep the window open until it says it is finished."
+  ${NSD_CreateLabel} 0 108u 100% 30u "Next, a PowerShell window opens. There you name a new board and choose its password (at least 12 characters). With Tailscale it also shows a sign-in link. Keep the window open until it says it is finished."
   Pop $0
   nsDialogs::Show
 FunctionEnd
@@ -124,7 +125,10 @@ Section "Install"
   ${DisableX64FSRedirection}
   ExecWait '"${PS}" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\setup\src\windows\installer\run-setup.ps1" -Source "$PLUGINSDIR\setup\src" -ToolsDir "$PLUGINSDIR\setup\tools" $AddrArgs $BkArgs' $0
   ${EnableX64FSRedirection}
-  ${If} $0 != 0
+  StrCpy $SetupExit $0
+  ; 2 = the server is installed, but the backup task or Funnel is not: keep the uninstaller entry.
+  ${If} $SetupExit != 0
+  ${AndIf} $SetupExit != 2
     SetOutPath "$TEMP"
     DetailPrint "install.ps1 failed (exit $0)."
     MessageBox MB_ICONSTOP "Setup did not finish. The PowerShell window showed the reason. Your board data, if any, was not deleted."
@@ -143,6 +147,10 @@ Section "Install"
   WriteRegDWORD HKLM "${UNKEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNKEY}" "NoRepair" 1
   SetOutPath "$TEMP"
+  ${If} $SetupExit == 2
+    MessageBox MB_ICONEXCLAMATION "The server is installed, but setup is NOT complete. The PowerShell window showed what is missing and the command that finishes it. You can also run this setup again: your board is kept."
+    Abort "Setup is not complete."
+  ${EndIf}
 SectionEnd
 
 Function un.onInit

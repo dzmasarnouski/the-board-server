@@ -51,7 +51,7 @@ class Files:
         if not rel:
             return []
         if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) or "\x00" in rel:
-            raise ValueError("use a path relative to the board, e.g. 'projects/solar/plan-v1.md'")
+            raise ValueError("use a path relative to the board, e.g. 'projects/solar/plan-v01.md'")
         parts = [p for p in rel.split("/") if p not in ("", ".")]
         for p in parts:
             if p == "..":
@@ -107,7 +107,7 @@ class Files:
         """Return (path, rel) if an agent (or the owner) may create this file, else raise."""
         path, rel = self._path(rel)
         if not rel:
-            raise ValueError("give a file path, e.g. 'projects/solar/plan-v1.md'")
+            raise ValueError("give a file path, e.g. 'projects/solar/plan-v01.md'")
         name = rel.rsplit("/", 1)[-1]
         suffix = Path(name).suffix.lower()
         if suffix not in TEXT_SUFFIXES and name not in EXTRA_NAMES:
@@ -128,7 +128,7 @@ class Files:
                 raise ValueError("a state file must be named 00-START/state/CURRENT-STATE-YYYYMMDD-vNN.md")
         if path.exists() or path.is_symlink():
             raise ValueError(f"{rel!r} already exists and is never overwritten; "
-                             "create a new version instead, e.g. with -v2 in the name")
+                             "create a new version instead, e.g. with -v02 in the name")
         return path, rel
 
     def write(self, rel, content, *, owner=False, latest_event_id=None):

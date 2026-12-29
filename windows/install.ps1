@@ -18,7 +18,9 @@ param(
     [int]$Port = 8780,
     [string]$ServiceName = 'TheBoard',
     # Folder with nssm.exe (win64). When given, winget is not used and uv is the pinned download.
-    [string]$ToolsDir = ''
+    [string]$ToolsDir = '',
+    # Name of a NEW board; asked for when not given. An existing board keeps its name.
+    [string]$BoardName = ''
 )
 # uv pinned for -ToolsDir installs: official release zip and its published SHA256.
 $UvVersion = '0.14.0'
@@ -148,7 +150,17 @@ Pop-Location
 $theboard = Join-Path $App '.venv\Scripts\theboard.exe'
 
 Step 'Board'
+if (-not (Test-Path (Join-Path $Data 'config.json'))) {
+    if (-not $BoardName) {
+        $BoardName = Read-Host 'Name of this board, so the AI apps can tell it from others (Enter = The Board)'
+    }
+    # In the environment, not as an argument: PowerShell 5.1 breaks quotes in arguments.
+    $env:THEBOARD_BOARD_NAME = "$BoardName".Trim()
+}
 & $theboard init --data $Data --public-url $PublicUrl --port $Port
+$initExit = $LASTEXITCODE
+Remove-Item Env:\THEBOARD_BOARD_NAME -ErrorAction SilentlyContinue
+if ($initExit -ne 0) { throw "theboard init failed ($initExit)" }
 if (-not (Test-Path (Join-Path $Data 'oauth\owner-password.json'))) {
     Write-Host 'Choose the board password (at least 12 characters). Every app signs in with it once.'
     & $theboard set-password --data $Data
@@ -210,5 +222,9 @@ if (-not $okay) {
     throw "The service did not answer on 127.0.0.1:$Port. $where"
 }
 Write-Host "`nThe Board Server is running on 127.0.0.1:$Port." -ForegroundColor Green
-Write-Host "Next: the Cloudflare tunnel to http://127.0.0.1:$Port, then connect the agents (docs\CONNECT-AGENTS.md)."
+if ($PublicUrl -match '\.ts\.net$') {
+    Write-Host "Next: Tailscale Funnel opens $PublicUrl to the internet (TheBoardSetup.exe does it now; by hand: windows\tailscale.ps1 -Step Funnel), then connect the agents (docs\CONNECT-AGENTS.md)."
+} else {
+    Write-Host "Next: the Cloudflare tunnel to http://127.0.0.1:$Port, then connect the agents (docs\CONNECT-AGENTS.md)."
+}
 Write-Host "Optional: secret filter -> $theboard config set secret_filter on --data $Data"

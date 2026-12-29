@@ -15,6 +15,7 @@ folder (never a real board) and checks, over HTTP:
 """
 import base64
 import hashlib
+import html
 import json
 import re
 import secrets
@@ -32,6 +33,7 @@ from theboard import backup
 from theboard.config import Config
 
 PASSWORD = "smoke-test-password-123"
+BOARD_NAME = 'Дом "Solar" & Co'
 SECRET_TEXT = "Uniquely-identifiable-event-text-7741"
 ok_count = 0
 
@@ -89,6 +91,7 @@ def sign_in(c, base, meta, client_name, redirect, agent=None, expect_agent=None)
     login_url = r.headers["location"]
     page = c.get(login_url)
     ok(page.status_code == 200 and "Agent name" in page.text, "login page asks the owner to confirm the agent name")
+    ok(f"<h1>{html.escape(BOARD_NAME)}</h1>" in page.text, "login page shows the board name")
     suggested = re.search(r'name="agent"[^>]*value="([^"]*)"', page.text, re.S).group(1)
     if expect_agent:
         ok(suggested == expect_agent, f"suggested agent name is {expect_agent!r} (from where the sign-in returns)")
@@ -134,7 +137,7 @@ def main():
     base = f"http://127.0.0.1:{port}"
     py = sys.executable
     subprocess.run([py, "-m", "theboard", "init", "--data", str(data), "--public-url", base,
-                    "--port", str(port), "--board-name", "Smoke Board"], check=True, capture_output=True)
+                    "--port", str(port), "--board-name", BOARD_NAME], check=True, capture_output=True)
     subprocess.run([py, "-m", "theboard", "set-password", "--data", str(data), "--password-stdin"],
                    input=PASSWORD + "\n", text=True, check=True, capture_output=True)
     cfg = Config(data)
@@ -204,6 +207,7 @@ def main():
 
         print("5. index, files, state")
         idx = call(c, url, tok_a, "read_index")
+        ok(idx["board"] == BOARD_NAME and BOARD_NAME in idx["start_here"], "read_index returns the board name")
         ok("START HERE" in idx["start_here"] and idx["state_file"].startswith("00-START/state/CURRENT-STATE-"),
            "read_index returns rules and state")
         ok([e["id"] for e in idx["events_after_state"]] == [1, 2], "read_index returns the events after the state")

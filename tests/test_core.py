@@ -3,14 +3,19 @@
     python -m unittest discover -s tests -v
 Every test works in its own temporary folder.
 """
+import contextlib
+import io
 import json
+import os
+import re
 import sqlite3
 from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from theboard import backup, guard
+from theboard import backup, cli, guard
 from theboard.board import Board
 from theboard.config import Config
 from theboard.files import Files
@@ -243,6 +248,55 @@ class ConfigTests(Temp):
             c.set("public_url", "http://example.com")
         with self.assertRaises(ValueError):
             c.set("nonsense", "1")
+
+
+class InitTests(Temp):
+    NAMES = ["Home Board", "Доска «Дом»", 'The "Solar" & Co\'s board', "back\\slash\\"]
+
+    def init(self, data, *extra, encoding="utf-8", **env):
+        raw = io.BytesIO()
+        out = io.TextIOWrapper(raw, encoding=encoding)
+        clean = {k: v for k, v in os.environ.items() if k != cli.NAME_ENV}
+        with mock.patch.dict(os.environ, {**clean, **env}, clear=True), contextlib.redirect_stdout(out):
+            cli.main(["init", "--data", str(data), "--public-url", "https://board.example.invalid", *extra])
+        out.flush()
+        return json.loads(raw.getvalue().decode(encoding))
+
+    def test_new_board_takes_the_name_from_the_environment(self):
+        for i, name in enumerate(self.NAMES):
+            with self.subTest(name=name):
+                data = self.tmp / f"d{i}"
+                # cp1252: what redirected output uses on Windows; Cyrillic must not stop init
+                shown = self.init(data, encoding="cp1252", THEBOARD_BOARD_NAME=name)
+                self.assertEqual(shown["settings"]["board_name"], name)
+                idx = Board(data).index()
+                self.assertEqual(idx["board"], name)
+                self.assertIn(name, idx["start_here"])
+
+    def test_existing_board_keeps_its_name(self):
+        self.init(self.tmp / "d", THEBOARD_BOARD_NAME="First")
+        self.init(self.tmp / "d", THEBOARD_BOARD_NAME="Second")
+        self.assertEqual(Config(self.tmp / "d").get("board_name"), "First")
+
+    def test_no_name_and_explicit_name(self):
+        self.init(self.tmp / "a")
+        self.assertEqual(Config(self.tmp / "a").get("board_name"), "The Board")
+        self.init(self.tmp / "b", "--board-name", "Argument", THEBOARD_BOARD_NAME="Environment")
+        self.assertEqual(Config(self.tmp / "b").get("board_name"), "Argument")
+
+
+class VersionFormTests(Temp):
+    def test_shipped_texts_use_two_digit_versions(self):
+        package = Path(cli.__file__).parent
+        for path in sorted(package.glob("*.py")):
+            with self.subTest(file=path.name):
+                self.assertEqual(re.findall(r"-v\d(?!\d)", path.read_text(encoding="utf-8")), [])
+
+    def test_older_file_names_stay_valid(self):
+        f = Files(self.tmp / "board")
+        for name in ("plan-v1.md", "plan-v2.md", "plan-v03.md"):
+            f.write("projects/x/" + name, name)
+            self.assertEqual(f.read("projects/x/" + name), name)
 
 
 class BoardAndBackupTests(Temp):

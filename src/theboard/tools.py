@@ -122,8 +122,8 @@ def register(mcp, board):
         return _run("read_file", lambda: {"path": path, "content": board.files.read(path)})
 
     @mcp.tool(annotations=WRITE, description=(
-        "Create a NEW text or code file on the board, e.g. 'projects/solar/plan-v1.md'. Existing files "
-        "are never overwritten: a new version is a new file with -v2, -v3 ... in its name. At most 1 MiB. "
+        "Create a NEW text or code file on the board, e.g. 'projects/solar/plan-v01.md'. Existing files "
+        "are never overwritten: a new version is a new file with -v02, -v03 ... in its name. At most 1 MiB. "
         "00-START/ belongs to the owner, except new current-state versions in "
         "00-START/state/CURRENT-STATE-YYYYMMDD-vNN.md (they need 'covers_through: <event number>' and a "
         "'## Unresolved' section). The server records the new file in the journal (author, size, sha256); add your own event if the file needs explaining." + NO_SECRETS))

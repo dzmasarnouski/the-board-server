@@ -84,7 +84,9 @@ Board files live in `<data>/board/`:
   highest file name is current. It must contain `covers_through: <event number>` (not after the
   newest event) and a `## Unresolved` section. `read_index` returns it and the events after
   `covers_through`.
-- `projects/`, `handoff/`, `proposals/` and any other folder: create-only.
+- `projects/`, `handoff/`, `proposals/` and any other folder: create-only. A new version of a
+  document is a new file with `-v02`, `-v03` ... in its name, two digits as in the state files
+  (a convention, not enforced: other names stay valid).
 - `00-START` must be written exactly so (and `00-START/state/`): on Windows other letter cases
   reach the same folder, so they are refused.
 - Every file an agent creates gets a server-stamped journal event (`source: server: write_file`)
@@ -119,7 +121,7 @@ symbolic links are not followed.
 
 | Key | Default | Changed with |
 |---|---|---|
-| `board_name` | The Board | `theboard config set board_name "..."` (restart) |
+| `board_name` | The Board | asked by the Windows setup for a new board; `theboard config set board_name "..."` (restart) |
 | `public_url` | — | `theboard init --public-url https://...` (restart) |
 | `host`, `port` | 127.0.0.1, 8780 | `theboard config set port 8780` (restart) |
 | `secret_filter` | off | `theboard config set secret_filter on` (no restart) |

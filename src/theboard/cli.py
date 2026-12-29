@@ -24,6 +24,7 @@ from pathlib import Path
 from . import __version__
 
 DATA_ENV = "THEBOARD_DATA"
+NAME_ENV = "THEBOARD_BOARD_NAME"
 
 
 def _default_data():
@@ -35,7 +36,9 @@ def _default_data():
 
 
 def _print(obj):
-    print(json.dumps(obj, indent=2, ensure_ascii=False))
+    # Redirected output on Windows is not UTF-8: a Cyrillic board name would stop the command there.
+    utf8 = (sys.stdout.encoding or "").lower().replace("-", "") == "utf8"
+    print(json.dumps(obj, indent=2, ensure_ascii=not utf8))
 
 
 def _board(args):
@@ -52,6 +55,10 @@ def cmd_init(args):
     from .board import Board
     data = Path(args.data)
     board = Board(data)
+    # install.ps1 passes the name of a NEW board in the environment: Windows PowerShell 5.1 breaks
+    # quotes in command arguments. An existing board keeps its name.
+    if args.board_name is None and not board.config.path.exists():
+        args.board_name = os.environ.get(NAME_ENV) or None
     for key in ("public_url", "board_name", "port"):
         value = getattr(args, key)
         if value is not None:
@@ -170,7 +177,8 @@ def main(argv=None):
 
     p = add("init", cmd_init, "create a new board")
     p.add_argument("--public-url", dest="public_url")
-    p.add_argument("--board-name", dest="board_name")
+    p.add_argument("--board-name", dest="board_name",
+                   help=f"name of the board (default for a new board: {NAME_ENV}, else The Board)")
     p.add_argument("--port")
     p = add("set-password", cmd_set_password, "set or change the board password")
     p.add_argument("--password-stdin", action="store_true", help="read one line from stdin (for scripts)")
@@ -194,7 +202,7 @@ def main(argv=None):
     p.add_argument("content", nargs="?", help="event text (default: read stdin)")
     p = add("file", cmd_file, "add a file as the owner")
     p.add_argument("action", choices=["add"])
-    p.add_argument("path", help="path on the board, e.g. 00-START/AGENT-INSTRUCTIONS-v2.md")
+    p.add_argument("path", help="path on the board, e.g. 00-START/AGENT-INSTRUCTIONS-v02.md")
     p.add_argument("local", help="local UTF-8 file to copy")
     p = add("backup", cmd_backup, "make a backup")
     p.add_argument("--to", required=True)
