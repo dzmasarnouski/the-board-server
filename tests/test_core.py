@@ -274,8 +274,12 @@ class InitTests(Temp):
                 self.assertIn(name, idx["start_here"])
 
     def test_existing_board_keeps_its_name(self):
-        self.init(self.tmp / "d", THEBOARD_BOARD_NAME="First")
-        self.init(self.tmp / "d", THEBOARD_BOARD_NAME="Second")
+        first = self.init(self.tmp / "d", THEBOARD_BOARD_NAME="First")
+        self.assertIn("set-password", first["next"])
+        (self.tmp / "d" / "oauth").mkdir(exist_ok=True)
+        (self.tmp / "d" / "oauth" / "owner-password.json").write_text("{}")
+        second = self.init(self.tmp / "d", THEBOARD_BOARD_NAME="Second")
+        self.assertNotIn("next", second)  # a password exists: no hint to set one
         self.assertEqual(Config(self.tmp / "d").get("board_name"), "First")
 
     def test_no_name_and_explicit_name(self):

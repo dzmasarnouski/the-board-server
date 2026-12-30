@@ -70,8 +70,10 @@ def cmd_init(args):
     for p in (data, data / "board", data / "oauth"):
         if p.exists():
             private(p)
-    _print({"data": str(data), "settings": board.config.load(), "created": written,
-            "next": "theboard set-password --data " + str(data)})
+    result = {"data": str(data), "settings": board.config.load(), "created": written}
+    if not (data / "oauth" / "owner-password.json").exists():
+        result["next"] = "theboard set-password --data " + str(data)
+    _print(result)
 
 
 def cmd_set_password(args):

@@ -35,6 +35,9 @@ foreach ($n in @('app', 'bin', 'python', 'logs', 'run-backup.ps1')) {
     $p = Join-Path $Root $n
     if (Test-Path $p) { Remove-Item -Recurse -Force $p }
 }
+# Written by run-setup.ps1.
+$note = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'The Board address.txt'
+if (Test-Path $note) { Remove-Item -Force $note }
 if ($DeleteData) {
     $d = Join-Path $Root 'data'
     if (Test-Path $d) { Remove-Item -Recurse -Force $d }

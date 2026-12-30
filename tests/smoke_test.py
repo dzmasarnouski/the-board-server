@@ -174,6 +174,13 @@ def main():
         tok_b, client_b = sign_in(c, base, meta, "Some Bot", "https://example.invalid/callback",
                                   agent="grok", expect_agent="some-bot")
 
+        r = rpc(c, url, tok_a, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                              "clientInfo": {"name": "smoke", "version": "1"}})
+        first = json.loads(r.text) if r.text.lstrip().startswith("{") else json.loads(
+            [line[6:] for line in r.text.splitlines() if line.startswith("data: ")][-1])
+        ok(first["result"]["serverInfo"]["name"] == BOARD_NAME and BOARD_NAME in first["result"]["instructions"],
+           "the app gets the board name when it connects")
+
         print("3. tools")
         listed = rpc(c, url, tok_a, "tools/list")
         text = listed.text

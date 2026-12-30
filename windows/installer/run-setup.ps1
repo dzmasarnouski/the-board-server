@@ -2,7 +2,8 @@
 Started by TheBoardSetup.exe in a visible window (the board password is typed here, never passed
 on a command line). Runs the tested install.ps1, then optionally backup-task.ps1, then Funnel.
 The backup comes before Funnel, and a failure of one does not skip the other.
-The window stays open until Enter, so an error can be read.
+At the end the address for the AI apps goes to the clipboard and into a file on the desktop, so
+nobody has to type it. The window stays open until Enter, so an error can be read.
 Exit code: 0 success; 1 the server was not installed; 2 the server is installed, but the backup
 task or Funnel is not (the window shows the commands that finish it).
 #>
@@ -12,7 +13,9 @@ param(
     [string]$PublicUrl = '',
     [switch]$Tailscale,
     [string]$BackupTo = '',
-    [string]$Root = 'C:\TheBoard'
+    [string]$Root = 'C:\TheBoard',
+    # The desktop all users see: setup may run under another administrator account.
+    [string]$Desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
 )
 $ErrorActionPreference = 'Stop'
 $Host.UI.RawUI.WindowTitle = 'The Board Server setup'
@@ -20,6 +23,39 @@ $Host.UI.RawUI.WindowTitle = 'The Board Server setup'
 $later = "powershell -ExecutionPolicy Bypass -File $Root\app\windows"
 $code = 0
 $missing = @()   # what failed after the server itself was installed
+
+# Convenience only: a failure here is a warning, never a failed setup.
+function Save-Address($Address) {
+    $name = 'The Board'
+    try { $name = (Get-Content -Raw -Encoding UTF8 (Join-Path $Root 'data\config.json') | ConvertFrom-Json).board_name } catch { }
+    try {
+        # The uninstaller removes this file by the same name.
+        $file = Join-Path $Desktop 'The Board address.txt'
+        @"
+The Board Server: how to connect an AI app
+
+Address (copy it, do not type it):
+$Address
+
+Name for the connector, if the app asks for one (any name works):
+$name
+
+Where to add it (menus change; look for "custom connector" or "custom MCP server"):
+- ChatGPT, in a browser on a computer: Plugins
+- Claude: Settings, Plugins
+- Grok: Connectors
+If the app asks for the authentication type, choose OAuth.
+
+On the sign-in page confirm the agent name and type the board password.
+The password is not in this file. Do not write it here: setup replaces this file on every run.
+"@ | Set-Content -Encoding UTF8 $file
+        Write-Host "The address is also in the file 'The Board address.txt' on the desktop."
+    } catch { Write-Warning "Could not write the address file: $($_.Exception.Message)" }
+    try {
+        Set-Clipboard -Value $Address
+        Write-Host 'The address is copied: press Ctrl+V in the AI app.' -ForegroundColor Green
+    } catch { Write-Warning 'Could not copy the address; copy it from this window.' }
+}
 try {
     if ($Tailscale) {
         Write-Host "`n== Free address with Tailscale" -ForegroundColor Cyan
@@ -50,6 +86,7 @@ try {
     } else {
         Write-Host "`nSetup finished. Board address for the AI apps: $PublicUrl/mcp" -ForegroundColor Green
     }
+    Save-Address "$PublicUrl/mcp"
     if (-not $BackupTo) {
         $task = Get-ScheduledTask -TaskName 'TheBoard Backup' -ErrorAction SilentlyContinue
         if (-not $task) {

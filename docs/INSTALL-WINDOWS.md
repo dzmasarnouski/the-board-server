@@ -23,9 +23,9 @@ a daily backup with a verified restore.
 ## 2a. Install with TheBoardSetup.exe (easiest)
 
 > **Status:** a clean install with Tailscale passed on Windows 11 on 2026-12-29 (build 9325922),
-> including a connector in the Claude app and a restart without a sign-in. The setup was changed
-> after that run (steps for allowing Funnel, backup messages, board name), and updating an existing
-> board with the exe was not tested yet. It runs the same `install.ps1` as section 2b.
+> including a connector in the Claude app and a restart without a sign-in. An update over it (build
+> af2d595) passed the same day: the board, its password and the connected agents were kept. Not yet
+> tested on Windows: the question for the board name and the address file. It runs the same `install.ps1` as section 2b.
 
 1. Run `TheBoardSetup-<version>.exe`. It is not signed yet, so Windows shows
    "Windows protected your PC": click **More info**, then **Run anyway**. Allow the
@@ -54,6 +54,8 @@ a daily backup with a verified restore.
 5. At the end the window prints the address for the AI apps, `<address>/mcp`. If it says that setup
    is **not complete**, the server is installed but the backup or the public address is missing:
    run the command it shows, in PowerShell as Administrator. Press Enter to close the window.
+6. The address is already in the clipboard: paste it into the AI app. It is also in the file
+   `The Board address.txt` on the desktop, with a name for the connector. The password is not there.
 
 To finish Funnel later:
 

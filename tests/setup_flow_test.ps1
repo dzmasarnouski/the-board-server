@@ -8,7 +8,10 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $src = Join-Path ([IO.Path]::GetTempPath()) ('theboard-flow-' + [guid]::NewGuid())
 $win = Join-Path $src 'windows'
-New-Item -ItemType Directory -Force $win | Out-Null
+$desk = Join-Path $src 'desktop'
+$note = Join-Path $desk 'The Board address.txt'
+$data = Join-Path $src 'root/data'
+New-Item -ItemType Directory -Force $win, $desk, $data | Out-Null
 @'
 param([string]$PublicUrl, [string]$ToolsDir, [string]$Root)
 $global:calls += "install $PublicUrl"
@@ -29,6 +32,7 @@ if ($global:fail -contains 'backup') { throw 'simulated backup failure' }
 # These functions hide the real commands from run-setup.ps1.
 function global:Read-Host { }
 function global:Write-Host { param($Object, $ForegroundColor) $global:shown += "$Object`n" }
+function global:Set-Clipboard { param($Value) $global:clip = $Value }
 function global:Get-ScheduledTask { param($TaskName, $ErrorAction) $global:task }
 
 $script:bad = 0
@@ -36,8 +40,8 @@ function Check($what, $cond) {
     if ($cond) { Write-Output "  ok  $what" } else { Write-Output "FAIL  $what"; $script:bad++ }
 }
 function Run($params, $failing = @(), $task = $null) {
-    $global:calls = @(); $global:shown = ''; $global:fail = $failing; $global:task = $task
-    & (Join-Path $repo 'windows/installer/run-setup.ps1') -Source $src -ToolsDir 'x' @params
+    $global:calls = @(); $global:shown = ''; $global:clip = ''; $global:fail = $failing; $global:task = $task
+    & (Join-Path $repo 'windows/installer/run-setup.ps1') -Source $src -ToolsDir 'x' -Desktop $desk @params
     $script:exit = $LASTEXITCODE
 }
 $ts = @{ Tailscale = $true }
@@ -69,14 +73,27 @@ try {
     Run $tsBackup @('backup')
     Check 'backup fails: funnel still ran, exit 2, how to finish' ($exit -eq 2 -and $calls -contains 'tailscale Funnel' -and $shown.Contains($backupCmd))
 
+    Remove-Item $note
     Run $tsBackup @('install')
     Check 'install fails: exit 1, nothing after it' ($exit -eq 1 -and $calls.Count -eq 2 -and $shown -match 'SETUP FAILED')
+
+    Check 'install fails: no address file, clipboard untouched' (-not $clip -and -not (Test-Path $note))
+
+    # Name with Cyrillic and quotes, written as code points: this file must stay ASCII for 5.1.
+    $name = 'Test "' + [char]0x0414 + [char]0x043E + [char]0x043C + '"'
+    [IO.File]::WriteAllText((Join-Path $data 'config.json'), (@{ board_name = $name } | ConvertTo-Json))
+    Run @{ Tailscale = $true; Root = (Join-Path $src 'root') } @() $ready
+    $text = if (Test-Path $note) { [IO.File]::ReadAllText($note) } else { '' }
+    Check 'address: clipboard and file, with the board name' ($clip -eq 'https://pc.example.ts.net/mcp' -and ($text -split '\r?\n') -contains $clip -and ($text -split '\r?\n') -contains $name)
+
+    Run @{ PublicUrl = 'https://board.example.com' } @() $ready
+    Check 'a second run replaces the address in the file' ([IO.File]::ReadAllText($note).Contains('https://board.example.com/mcp') -and -not [IO.File]::ReadAllText($note).Contains('pc.example'))
 
     Run @{ PublicUrl = 'https://board.example.com' } @() $ready
     Check 'own address: no Tailscale step' ($exit -eq 0 -and ($calls -join '|') -eq 'install https://board.example.com')
 } finally {
     Remove-Item -Recurse -Force $src
-    Remove-Item Function:\Read-Host, Function:\Write-Host, Function:\Get-ScheduledTask -ErrorAction SilentlyContinue
+    Remove-Item Function:\Read-Host, Function:\Write-Host, Function:\Set-Clipboard, Function:\Get-ScheduledTask -ErrorAction SilentlyContinue
 }
 if ($bad) { Write-Output "FAILED: $bad"; exit 1 }
 Write-Output 'PASS'
