@@ -21,11 +21,14 @@ Unicode true
   !define OUTFILE "TheBoardSetup-${VERSION}-${COMMIT}.exe"
 !endif
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\TheBoardServer"
+; The board lives here (default -Root of install.ps1), closed to ordinary users. The uninstaller must
+; not be inside: Settings > Apps opens it without elevation, before the UAC question (journal 2466).
+!define BOARDROOT "C:\TheBoard"
 !define PS "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 Name "The Board Server ${VERSION}"
 OutFile "${OUTFILE}"
-InstallDir "C:\TheBoard"
+InstallDir "$PROGRAMFILES64\The Board Server"   ; only the uninstaller
 RequestExecutionLevel admin
 ShowInstDetails show
 ShowUninstDetails show
@@ -137,11 +140,14 @@ Section "Install"
   SetOutPath "$INSTDIR"
   File "/oname=uninstall-helper.ps1" "${PAYLOAD}/src/windows/installer/uninstall.ps1"
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  ; Up to build e97d2d2 these two were in the board folder.
+  Delete "${BOARDROOT}\uninstall.exe"
+  Delete "${BOARDROOT}\uninstall-helper.ps1"
   SetRegView 64
   WriteRegStr HKLM "${UNKEY}" "DisplayName" "The Board Server"
   WriteRegStr HKLM "${UNKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${UNKEY}" "Publisher" "The Board"
-  WriteRegStr HKLM "${UNKEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKLM "${UNKEY}" "InstallLocation" "${BOARDROOT}"
   WriteRegStr HKLM "${UNKEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKLM "${UNKEY}" "URLInfoAbout" "https://github.com/dzmasarnouski/the-board-server"
   WriteRegDWORD HKLM "${UNKEY}" "NoModify" 1
@@ -159,18 +165,20 @@ FunctionEnd
 
 Section "Uninstall"
   StrCpy $1 ""
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete the board itself (journal, files and password in $INSTDIR\data)?$\r$\n$\r$\nChoose No to keep it: a later setup will use it again. Backup folders are never deleted." IDNO keep
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete the board itself (journal, files and password in ${BOARDROOT}\data)?$\r$\n$\r$\nChoose No to keep it: a later setup will use it again. Backup folders are never deleted." IDNO keep
     MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "This permanently deletes the journal and all board files. Delete?" IDNO keep
     StrCpy $1 "-DeleteData"
   keep:
   InitPluginsDir
   CopyFiles /SILENT "$INSTDIR\uninstall-helper.ps1" "$PLUGINSDIR\uninstall.ps1"
   ${DisableX64FSRedirection}
-  ExecWait '"${PS}" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\uninstall.ps1" -Root "$INSTDIR" $1' $0
+  ExecWait '"${PS}" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\uninstall.ps1" -Root "${BOARDROOT}" $1' $0
   ${EnableX64FSRedirection}
   DetailPrint "uninstall.ps1 exit $0"
   Delete "$INSTDIR\uninstall-helper.ps1"
   Delete "$INSTDIR\uninstall.exe"
+  SetOutPath "$TEMP"
   RMDir "$INSTDIR"
+  RMDir "${BOARDROOT}"   ; only when empty: a kept board stays
   DeleteRegKey HKLM "${UNKEY}"
 SectionEnd
