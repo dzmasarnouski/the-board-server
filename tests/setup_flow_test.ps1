@@ -79,6 +79,26 @@ try {
 
     Check 'install fails: no address file, clipboard untouched' (-not $clip -and -not (Test-Path $note))
 
+    # A new board and a folder that holds another board's backups (journal 2523): --keep would
+    # prune them, so the new board gets a numbered folder next to it.
+    $bk = Join-Path $src 'Board Backup'
+    New-Item -ItemType Directory -Force (Join-Path $bk 'theboard-backup-20261230-003000Z') | Out-Null
+    $newRoot = Join-Path $src 'newroot'
+    Run @{ Tailscale = $true; BackupTo = $bk; Root = $newRoot }
+    Check 'new board, folder with old backups: numbered folder, shown' ($exit -eq 0 -and $calls -contains "backup $bk-2" -and $shown.Contains("this board's backups go to $bk-2"))
+    New-Item -ItemType Directory -Force (Join-Path "$bk-2" 'theboard-backup-20261231-003000Z') | Out-Null
+    Run @{ Tailscale = $true; BackupTo = $bk; Root = $newRoot }
+    Check 'new board, -2 taken too: next number' ($calls -contains "backup $bk-3")
+    $emptyBk = Join-Path $src 'Empty Backup'
+    New-Item -ItemType Directory -Force $emptyBk | Out-Null
+    Run @{ Tailscale = $true; BackupTo = $emptyBk; Root = $newRoot }
+    Check 'new board, empty folder: used as given' ($calls -contains "backup $emptyBk" -and $shown -notmatch 'another board')
+    $oldRoot = Join-Path $src 'oldroot'
+    New-Item -ItemType Directory -Force (Join-Path $oldRoot 'data') | Out-Null
+    '{}' | Set-Content (Join-Path $oldRoot 'data/config.json')
+    Run @{ Tailscale = $true; BackupTo = $bk; Root = $oldRoot }
+    Check 'existing board: continues in its own folder' ($exit -eq 0 -and $calls -contains "backup $bk" -and $shown -notmatch 'another board')
+
     # Name with Cyrillic and quotes, written as code points: this file must stay ASCII for 5.1.
     $name = 'Test "' + [char]0x0414 + [char]0x043E + [char]0x043C + '"'
     [IO.File]::WriteAllText((Join-Path $data 'config.json'), (@{ board_name = $name } | ConvertTo-Json))

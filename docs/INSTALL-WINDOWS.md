@@ -9,8 +9,8 @@
 > Report what you find.
 
 What you get: a Windows service `TheBoard` that listens on 127.0.0.1 only, a public HTTPS address
-(Tailscale Funnel, or a Cloudflare tunnel with your own domain), and, if you give a backup folder,
-a daily backup with a verified restore.
+(Tailscale Funnel, or a Cloudflare tunnel with your own domain), and a daily backup with a
+verified restore (unless you turn it off).
 
 ## 1. Before you start
 
@@ -29,7 +29,9 @@ a daily backup with a verified restore.
 > af2d595) passed the same day: the board, its password and the connected agents were kept. Build
 > 5c62646 (2026-12-29): two more clean installs, the board name question with quotes, the address
 > file and the uninstall from Settings passed (journal 2472, 2473, 2474). Not yet tested on
-> Windows: a board name in Cyrillic. It runs the same `install.ps1` as section 2b.
+> Windows: typing a board name in Cyrillic (a pasted one passed on 674bbf4, journal 2514); the
+> default backup folder and its questions (added after that). It runs the same `install.ps1` as
+> section 2b.
 
 1. Run `TheBoardSetup-<version>.exe`. It is not signed yet, so Windows shows
    "Windows protected your PC": click **More info**, then **Run anyway**. Allow the
@@ -41,9 +43,14 @@ a daily backup with a verified restore.
      needed.
    - **My own address**: the tunnel name from section 3, e.g. `https://board.example.com`.
 
-   Give a folder for the nightly backup, best on another disk. **If you leave it empty, there are
-   no nightly backups**; the setup says so at the end and shows the command that adds them later
-   (section 5). On an update, a backup task you already have stays.
+   The folder for the nightly backup is already filled in: `C:\BoardBackup`, which the setup
+   creates. Another disk is safer, e.g. `D:\BoardBackup`: a copy on the same disk is lost with the
+   disk. A folder you type that does not exist yet is created after a question (check the
+   spelling). If the folder already holds another board's backups, a new board uses a numbered
+   folder next to it (`C:\BoardBackup-2`) and says so, because `--keep 30` would delete them.
+   **If you empty the field, there are no nightly backups**: the setup asks first, warns again at
+   the end and shows the command that adds them later (section 5). On an update with a backup task
+   the field stays empty and the task keeps its folder; type a folder only to move the backups.
 3. A PowerShell window opens and runs the steps of section 2b. For a new board it asks for a
    **name**, so the AI apps can tell this board from others (Enter keeps "The Board"), and for the
    **board password** (at least 12 characters, typed twice; nothing appears while you type). An
@@ -130,7 +137,8 @@ powershell -ExecutionPolicy Bypass -File C:\TheBoard\app\windows\backup-task.ps1
 
 This registers a daily task (00:30) that runs `theboard backup --to D:\BoardBackup --keep 30`
 and then `theboard verify-backup` on the new backup, logging to `C:\TheBoard\logs\backup.log`.
-Use a second disk or a network share. A new backup folder on a local disk is made readable
+Use a second disk or a network share, and one folder per board: `--keep 30` keeps the newest 30
+`theboard-backup-*` folders in it, whichever board made them. A new backup folder on a local disk is made readable
 only by Administrators and SYSTEM. If the folder already exists, the script warns when ordinary
 users can read it (the backup holds the whole board): fix that in its Properties → Security. For
 a network share, set the share permissions yourself.

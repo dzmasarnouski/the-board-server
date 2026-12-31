@@ -56,13 +56,36 @@ The password is not in this file. Do not write it here: setup replaces this file
         Write-Host 'The address is copied: press Ctrl+V in the AI app.' -ForegroundColor Green
     } catch { Write-Warning 'Could not copy the address; copy it from this window.' }
 }
+
+# A NEW board must not share a backup folder with another board: `theboard backup --keep` prunes
+# every theboard-backup-* folder in it, whichever board made them (journal 2523). So a folder that
+# already holds backups gets a numbered sibling: D:\BoardBackup -> D:\BoardBackup-2, -3 ...
+# .NET calls, because Test-Path throws for a drive that does not exist.
+function Test-HasBackups($Folder) {
+    try { return [IO.Directory]::Exists($Folder) -and [IO.Directory]::GetDirectories($Folder, 'theboard-backup-*').Count -gt 0 }
+    catch { return $false }
+}
+function Get-FreeBackupFolder($To) {
+    $try = $To; $n = 1
+    while (Test-HasBackups $try) { $n++; $try = "$To-$n" }
+    return $try
+}
 try {
     if ($Tailscale) {
         Write-Host "`n== Free address with Tailscale" -ForegroundColor Cyan
         $PublicUrl = "$(@(& (Join-Path $Source 'windows\tailscale.ps1') -Step Address)[-1])"
     }
     if (-not $PublicUrl) { throw 'no public address' }
+    # Before install.ps1, which creates config.json for a new board.
+    $newBoard = -not [IO.File]::Exists([IO.Path]::Combine($Root, 'data', 'config.json'))   # not Join-Path: it throws for a missing drive
     & (Join-Path $Source 'windows\install.ps1') -PublicUrl $PublicUrl -ToolsDir $ToolsDir -Root $Root
+    if ($BackupTo -and $newBoard) {
+        $free = Get-FreeBackupFolder $BackupTo
+        if ($free -ne $BackupTo) {
+            Write-Host "`n$BackupTo already holds backups of another board. They stay as they are; this board's backups go to $free." -ForegroundColor Yellow
+            $BackupTo = $free
+        }
+    }
     if ($BackupTo) {
         Write-Host "`n== Nightly backup to $BackupTo" -ForegroundColor Cyan
         try { & (Join-Path $Source 'windows\backup-task.ps1') -To $BackupTo -Root $Root }

@@ -1,6 +1,6 @@
 ; The Board Server — Windows setup (NSIS 3). Built by windows/installer/build.sh from one commit.
 ; The setup copies the source and nssm.exe to a temporary folder, asks for the public address and
-; an optional backup folder, then runs run-setup.ps1 -> install.ps1 in a visible PowerShell window.
+; a backup folder (default C:\BoardBackup for a new board), then runs run-setup.ps1 -> install.ps1 in a visible PowerShell window.
 ; Unsigned: Windows SmartScreen asks once ("More info" -> "Run anyway").
 Unicode true
 !include "MUI2.nsh"
@@ -25,6 +25,8 @@ Unicode true
 ; not be inside: Settings > Apps opens it without elevation, before the UAC question (journal 2466).
 !define BOARDROOT "C:\TheBoard"
 !define PS "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+; A new board gets nightly backups unless the user empties the field (journal 2523).
+!define DEFBACKUP "C:\BoardBackup"
 
 Name "The Board Server ${VERSION}"
 OutFile "${OUTFILE}"
@@ -49,6 +51,7 @@ Var AddrArgs
 Var BkArgs
 Var BackupTo
 Var SetupExit
+Var HasTask
 
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_WELCOME
@@ -81,10 +84,22 @@ Function SettingsPage
   ${NSD_CreateText} 12u 40u 95% 12u "https://"
   Pop $UrlField
   ${NSD_Check} $TsRadio
-  ${NSD_CreateLabel} 0 60u 100% 28u "Folder for the nightly backup, best on another disk (for example D:\BoardBackup). If you leave it empty, there will be NO nightly backups. (On an update, a backup task you already have stays.)"
+  ; On an update the existing backup task must keep its folder: no default then.
+  nsExec::Exec 'schtasks /Query /TN "TheBoard Backup"'
   Pop $0
-  ${NSD_CreateText} 0 90u 100% 12u ""
-  Pop $BackupField
+  ${If} $0 == 0
+    StrCpy $HasTask 1
+    ${NSD_CreateLabel} 0 60u 100% 28u "Nightly backups: the existing task 'TheBoard Backup' continues with its own folder. Leave this field empty to keep it, or type another folder to move the backups there."
+    Pop $0
+    ${NSD_CreateText} 0 90u 100% 12u ""
+    Pop $BackupField
+  ${Else}
+    StrCpy $HasTask 0
+    ${NSD_CreateLabel} 0 60u 100% 28u "Folder for the nightly backups; setup creates it. Another disk is safer, for example D:\BoardBackup: a copy on the same disk is lost with the disk."
+    Pop $0
+    ${NSD_CreateText} 0 90u 100% 12u "${DEFBACKUP}"
+    Pop $BackupField
+  ${EndIf}
   ${NSD_CreateLabel} 0 108u 100% 30u "Next, a PowerShell window opens. There you name a new board and choose its password (at least 12 characters). With Tailscale it also shows a sign-in link. Keep the window open until it says it is finished."
   Pop $0
   nsDialogs::Show
@@ -96,6 +111,20 @@ Function SettingsLeave
   StrCpy $0 $BackupTo 1 -1
   ${If} $0 == "\"
     StrCpy $BackupTo $BackupTo -1   ; a trailing \ before a closing quote would escape it
+  ${EndIf}
+  ${If} $BackupTo == ""
+  ${AndIf} $HasTask != 1
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "No backup folder: this board will have NO nightly backups.$\r$\n$\r$\nContinue without backups?" IDYES nobackup_ok
+    Abort
+    nobackup_ok:
+  ${EndIf}
+  ; A typed folder that does not exist is probably a typo (journal 2514). The default is not asked.
+  ${If} $BackupTo != ""
+  ${AndIf} $BackupTo != "${DEFBACKUP}"
+  ${AndIfNot} ${FileExists} "$BackupTo\*.*"
+    MessageBox MB_YESNO|MB_ICONQUESTION "The folder $BackupTo does not exist yet.$\r$\n$\r$\nCreate it? Check the spelling first: the nightly backups go there." IDYES create_ok
+    Abort
+    create_ok:
   ${EndIf}
   ; An empty "" argument can vanish on the command line, so pass -BackupTo only with a folder.
   StrCpy $BkArgs ""
