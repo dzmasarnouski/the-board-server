@@ -24,6 +24,7 @@ import logging
 import re
 import secrets
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -42,6 +43,9 @@ SCOPES = ["memory:read", "memory:write"]
 ACCESS_TTL = 3600
 REFRESH_TTL = 365 * 86400
 CLIENT_TTL = 400 * 86400
+# `theboard agents` last_seen: updated on every tool call (reads too), at most once per this many
+# seconds per app, so a busy reader does not write to the database on every call (journal 2475).
+SEEN_EVERY = 300
 REFRESH_GRACE = 120
 FLOW_TTL = 600
 MAX_CLIENTS = 100
@@ -105,6 +109,8 @@ class BoardOAuth(OAuthAuthorizationServerProvider):
                        "declared_name TEXT, redirect_host TEXT, created REAL NOT NULL, "
                        "last_seen REAL, revoked REAL)")
         private(self.dbpath)
+        self._seen = {}  # client_id -> when last_seen was last written (this process only)
+        self._seen_lock = threading.Lock()
         self.headers = {
             "Cache-Control": "no-store", "Pragma": "no-cache",
             "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY",
@@ -139,8 +145,24 @@ class BoardOAuth(OAuthAuthorizationServerProvider):
             row = db.execute("SELECT agent, revoked FROM agents WHERE client_id=?", (client_id,)).fetchone()
             if not row or row[1]:
                 return None
-            db.execute("UPDATE agents SET last_seen=? WHERE client_id=?", (time.time(), client_id))
+            now = time.time()
+            db.execute("UPDATE agents SET last_seen=? WHERE client_id=?", (now, client_id))
+        with self._seen_lock:
+            self._seen[client_id] = now
         return row[0]
+
+    def seen(self, client_id, now=None):
+        """Note that this client used the board (any tool, reads too). Writes last_seen at most once
+        per SEEN_EVERY seconds per client; revoked clients are not touched. True if it wrote."""
+        now = time.time() if now is None else now
+        with self._seen_lock:
+            last = self._seen.get(client_id)
+            if last is not None and now - last < SEEN_EVERY:
+                return False
+            self._seen[client_id] = now
+        with self.db() as db:
+            db.execute("UPDATE agents SET last_seen=? WHERE client_id=? AND revoked IS NULL", (now, client_id))
+        return True
 
     def list_agents(self):
         with self.db() as db:

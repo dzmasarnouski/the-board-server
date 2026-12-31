@@ -71,7 +71,7 @@ def cmd_init(args):
         if p.exists():
             private(p)
     result = {"data": str(data), "settings": board.config.load(), "created": written}
-    if not (data / "oauth" / "owner-password.json").exists():
+    if not args.no_password_hint and not (data / "oauth" / "owner-password.json").exists():
         result["next"] = "theboard set-password --data " + str(data)
     _print(result)
 
@@ -182,6 +182,8 @@ def main(argv=None):
     p.add_argument("--board-name", dest="board_name",
                    help=f"name of the board (default for a new board: {NAME_ENV}, else The Board)")
     p.add_argument("--port")
+    p.add_argument("--no-password-hint", action="store_true",
+                   help="do not suggest set-password (the Windows setup asks for the password itself)")
     p = add("set-password", cmd_set_password, "set or change the board password")
     p.add_argument("--password-stdin", action="store_true", help="read one line from stdin (for scripts)")
     p = add("serve", cmd_serve, "run the server")

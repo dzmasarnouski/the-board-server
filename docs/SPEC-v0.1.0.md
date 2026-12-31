@@ -74,6 +74,7 @@ because the code only reaches that host. `owner`, `server`, `system` cannot be c
 
 From then on every event written through that client carries that author and its `client_id`.
 `theboard agents` lists the clients; `theboard agents revoke <name>` removes their tokens at once.
+`last_seen` is the last tool call of that app, reads included, updated at most once per 5 minutes.
 
 ## 6. Files and current state
 
@@ -108,7 +109,8 @@ symbolic links are not followed.
 
 ## 8. Security defaults
 
-- Listens on 127.0.0.1 only; reachable through an outbound tunnel (Cloudflare named tunnel).
+- Listens on 127.0.0.1 only; reachable through an outbound tunnel: Tailscale Funnel by default
+  (no domain needed), or a Cloudflare named tunnel with your own domain.
 - Host and Origin allow-list (DNS-rebinding protection); request body ≤2 MiB.
 - Logs: `tool=<name> ok|invalid|rejected-by-filter|failed` and OAuth events. No access log,
   no event text, no file content, no arguments.
@@ -145,8 +147,15 @@ symbolic links are not followed.
    result recorded. Met 2026-12-25 (journal 2300): the owner's test PC, Windows 11 installed fresh,
    commit fda703f, report REPORT-v4.
 4. Connected and used from ChatGPT, Claude and Grok: sign-in once, write, read, authorship shown.
-5. One real backup restored and verified.
+   ChatGPT: PASS, new free account, 2026-12-29 (journal 2453 write, 2458 and 2475 read).
+   Claude: PASS, new free account and the mobile app, 2026-12-29 (journal 2430, 2456, 2457).
+   Grok: not tested.
+5. One real backup restored and verified. Met 2026-12-30 on Windows 11 (journal 2485): every
+   file matches the manifest, the journal is identical, the restored board starts. Not tested:
+   signing in on the restored board.
 6. Personal-data and secrets check of the repository; independent review (ChatGPT or Codex).
+   Open: the leak check is repeated on the exact commit that is published; the review is still
+   to do.
 7. The owner's go for publishing to GitHub.
 
 ## 12. Not in v0.1.0

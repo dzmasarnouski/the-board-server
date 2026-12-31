@@ -48,6 +48,16 @@ def _run(name, fn, *args, **kwargs):
 def register(mcp, board):
     """board: an object with .journal, .files, .config, .agent_for(client_id)."""
 
+    def _call(name, fn, *args, **kwargs):
+        # last_seen for `theboard agents` on every call, reads too (journal 2475). Never blocks the tool.
+        try:
+            token = get_access_token()
+            if token:
+                board.seen(token.client_id)
+        except Exception as e:  # noqa: BLE001
+            log.warning("last_seen not updated (%s)", type(e).__name__)
+        return _run(name, fn, *args, **kwargs)
+
     def current_agent():
         token = get_access_token()
         agent = board.agent_for(token.client_id) if token else None
@@ -63,7 +73,7 @@ def register(mcp, board):
         read_event_range(after_id=next_after_id)."""
         def run():
             return board.index(max_events)
-        return _run("read_index", run)
+        return _call("read_index", run)
 
     @mcp.tool(annotations=WRITE, description=(
         "Add ONE event to the shared journal. The server sets its number, uid, time and author (your "
@@ -86,40 +96,40 @@ def register(mcp, board):
                                          evidence=evidence, refs=refs, supersedes=supersedes, expires=expires)
             return {"id": event["id"], "uid": event["uid"], "created_at": event["created_at"],
                     "author": event["author"]}
-        return _run("write_event", run)
+        return _call("write_event", run)
 
     @mcp.tool(annotations=READ)
     def read_events(limit: int = 20) -> dict:
         """Read the most recent journal events (default 20, at most 100), oldest first."""
-        return _run("read_events", lambda: {"events": board.journal.recent(limit)})
+        return _call("read_events", lambda: {"events": board.journal.recent(limit)})
 
     @mcp.tool(annotations=READ)
     def read_event(event_id: int) -> dict:
         """Read one journal event in full by its number."""
-        return _run("read_event", board.journal.get, event_id)
+        return _call("read_event", board.journal.get, event_id)
 
     @mcp.tool(annotations=READ)
     def read_event_range(after_id: int = 0, through_id: Optional[int] = None, limit: int = 50) -> dict:
         """Read events in order: numbers after after_id (exclusive) up to through_id (inclusive).
         Continue with after_id=next_after_id while has_more is true."""
-        return _run("read_event_range", board.journal.range, after_id, through_id, limit)
+        return _call("read_event_range", board.journal.range, after_id, through_id, limit)
 
     @mcp.tool(annotations=READ)
     def search_events(query: str, project: str = "", type: str = "", author: str = "", limit: int = 10) -> dict:
         """Search the journal by words (any language; word beginnings match), newest first.
         Optional filters: project, type, author. Returns previews; use read_event for the full text."""
-        return _run("search_events", lambda: {"results": board.journal.search(
+        return _call("search_events", lambda: {"results": board.journal.search(
             query, project or None, type or None, author or None, limit)})
 
     @mcp.tool(annotations=READ)
     def list_files(folder: str = "") -> dict:
         """List files and folders directly inside a board folder ('' = the top level)."""
-        return _run("list_files", lambda: {"folder": folder, "entries": board.files.list(folder)})
+        return _call("list_files", lambda: {"folder": folder, "entries": board.files.list(folder)})
 
     @mcp.tool(annotations=READ)
     def read_file(path: str) -> dict:
         """Read one UTF-8 text file from the board (at most 1 MiB); path as shown by list_files."""
-        return _run("read_file", lambda: {"path": path, "content": board.files.read(path)})
+        return _call("read_file", lambda: {"path": path, "content": board.files.read(path)})
 
     @mcp.tool(annotations=WRITE, description=(
         "Create a NEW text or code file on the board, e.g. 'projects/solar/plan-v01.md'. Existing files "
@@ -142,4 +152,4 @@ def register(mcp, board):
                 source="server: write_file", evidence="VERIFIED",
                 content=f"File created: {done['path']} ({done['bytes']} bytes, sha256 {done['sha256']})")
             return {**done, "event_id": event["id"]}
-        return _run("write_file", run)
+        return _call("write_file", run)

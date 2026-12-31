@@ -30,6 +30,10 @@ class Board:
     def agent_for(self, client_id):
         return self.oauth.agent_for(client_id) if self.oauth else None
 
+    def seen(self, client_id):
+        if self.oauth:
+            self.oauth.seen(client_id)
+
     def seed(self):
         """Write the first owner documents and state if the board is new. Never overwrites."""
         board = self.name

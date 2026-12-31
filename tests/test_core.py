@@ -289,6 +289,50 @@ class InitTests(Temp):
         self.assertEqual(Config(self.tmp / "b").get("board_name"), "Argument")
 
 
+class InstallerInitTests(Temp):
+    init = InitTests.init
+
+    def test_installer_flag_hides_the_password_hint(self):
+        shown = self.init(self.tmp / "d", "--no-password-hint")
+        self.assertNotIn("next", shown)
+        manual = self.init(self.tmp / "e")  # by hand: the hint stays
+        self.assertIn("set-password", manual["next"])
+
+
+class LastSeenTests(Temp):
+    """theboard agents: last_seen moves on reads too, at most once per SEEN_EVERY (journal 2475)."""
+    def setUp(self):
+        super().setUp()
+        from theboard import oauth
+        self.oauth = oauth
+        self.store = oauth.BoardOAuth(self.tmp / "oauth", "https://board.example.invalid")
+        with self.store.db() as db:
+            for cid, agent in (("c1", "reader"), ("c2", "gone")):
+                db.execute("INSERT INTO agents (client_id, agent, created) VALUES (?,?,?)", (cid, agent, 1.0))
+            db.execute("UPDATE agents SET revoked=2.0 WHERE client_id='c2'")
+
+    def last(self, cid):
+        return {a["client_id"]: a["last_seen"] for a in self.store.list_agents()}[cid]
+
+    def test_read_updates_last_seen_once_per_interval(self):
+        self.assertIsNone(self.last("c1"))
+        self.assertTrue(self.store.seen("c1", now=1000.0))
+        self.assertEqual(self.last("c1"), 1000.0)
+        self.assertFalse(self.store.seen("c1", now=1000.0 + self.oauth.SEEN_EVERY - 1))
+        self.assertEqual(self.last("c1"), 1000.0)  # no database write inside the interval
+        self.assertTrue(self.store.seen("c1", now=1000.0 + self.oauth.SEEN_EVERY))
+        self.assertEqual(self.last("c1"), 1000.0 + self.oauth.SEEN_EVERY)
+
+    def test_revoked_client_is_not_touched(self):
+        self.store.seen("c2", now=5000.0)
+        self.assertIsNone(self.last("c2"))
+        self.assertIsNone(self.store.agent_for("c2"))
+
+    def test_write_path_still_sets_it(self):
+        self.assertEqual(self.store.agent_for("c1"), "reader")
+        self.assertIsNotNone(self.last("c1"))
+
+
 class VersionFormTests(Temp):
     def test_shipped_texts_use_two_digit_versions(self):
         package = Path(cli.__file__).parent

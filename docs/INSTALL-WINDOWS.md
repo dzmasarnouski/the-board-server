@@ -2,9 +2,11 @@
 
 > **Status: verified on a clean Windows 11 machine (2026-12-25)**, with no manual fix. The
 > fresh install, the update over an older version, the start by itself after a reboot, the unit
-> and smoke tests, the backup task and a backup/restore check all passed. Not yet seen: the
-> nightly backup run by its own schedule, and the clock check (added after that test). Report
-> what you find.
+> and smoke tests, the backup task and a backup/restore check all passed. Since then (build
+> 5c62646, 2026-12-30): the nightly backup ran by its own schedule and was verified (journal
+> 2484), a backup was restored and checked (journal 2485), and uninstalling from Windows Settings
+> works (journal 2473). Not yet tested on Windows: a board name in Cyrillic, and the clock check.
+> Report what you find.
 
 What you get: a Windows service `TheBoard` that listens on 127.0.0.1 only, a public HTTPS address
 (Tailscale Funnel, or a Cloudflare tunnel with your own domain), and, if you give a backup folder,
@@ -24,8 +26,10 @@ a daily backup with a verified restore.
 
 > **Status:** a clean install with Tailscale passed on Windows 11 on 2026-12-29 (build 9325922),
 > including a connector in the Claude app and a restart without a sign-in. An update over it (build
-> af2d595) passed the same day: the board, its password and the connected agents were kept. Not yet
-> tested on Windows: the question for the board name and the address file. It runs the same `install.ps1` as section 2b.
+> af2d595) passed the same day: the board, its password and the connected agents were kept. Build
+> 5c62646 (2026-12-29): two more clean installs, the board name question with quotes, the address
+> file and the uninstall from Settings passed (journal 2472, 2473, 2474). Not yet tested on
+> Windows: a board name in Cyrillic. It runs the same `install.ps1` as section 2b.
 
 1. Run `TheBoardSetup-<version>.exe`. It is not signed yet, so Windows shows
    "Windows protected your PC": click **More info**, then **Run anyway**. Allow the

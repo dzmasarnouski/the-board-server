@@ -25,6 +25,12 @@ server. Checked on 2026-12-29 with new free accounts of ChatGPT and Claude: read
 The app may list the connector under a name made from the address, not under the name of your
 board: with Tailscale the Claude app showed e.g. "Taild1a2b3 MCP". Look for that entry.
 
+If Claude shows "Configuration not found" (or "OAuth configuration not found") although the
+address is right, it most likely could not reach the board's sign-in data in time: seen once with
+Tailscale Funnel while its public relays answered slowly (journal 2476); the next morning the same
+address worked without any change. Wait a while and add the connector again. Check the address
+first: `<address>/.well-known/oauth-authorization-server` must open in a browser.
+
 Then, in a new chat: "Call read_index and tell me where things stand."
 
 To cut an app off: `theboard agents revoke <agent name>`. To connect it again, add the

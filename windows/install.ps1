@@ -157,7 +157,7 @@ if (-not (Test-Path (Join-Path $Data 'config.json'))) {
     # In the environment, not as an argument: PowerShell 5.1 breaks quotes in arguments.
     $env:THEBOARD_BOARD_NAME = "$BoardName".Trim()
 }
-& $theboard init --data $Data --public-url $PublicUrl --port $Port
+& $theboard init --data $Data --public-url $PublicUrl --port $Port --no-password-hint
 $initExit = $LASTEXITCODE
 Remove-Item Env:\THEBOARD_BOARD_NAME -ErrorAction SilentlyContinue
 if ($initExit -ne 0) { throw "theboard init failed ($initExit)" }
