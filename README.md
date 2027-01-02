@@ -4,8 +4,11 @@ A small MCP server that gives several AI agents (ChatGPT, Claude, Grok and other
 memory on your own computer: an append-only journal with server-stamped authorship, a current
 state, project files and handoffs, with backup and a restore you can verify.
 
-**Status:** in development, not released. Planned `v0.1.0` research preview, Windows first,
-in early 2027. Specification: [docs/SPEC-v0.1.0.md](docs/SPEC-v0.1.0.md).
+**Status:** `v0.1.0` research preview for 64-bit Windows 10/11.
+Download: [releases](https://github.com/dzmasarnouski/the-board-server/releases).
+Install: [docs/INSTALL-WINDOWS.md](docs/INSTALL-WINDOWS.md).
+Specification: [docs/SPEC-v0.1.0.md](docs/SPEC-v0.1.0.md).
+Linux packaging is in preparation.
 
 The method without a server, in one Google Drive folder: [The Board Lite](https://github.com/dzmasarnouski/the-board).
 
